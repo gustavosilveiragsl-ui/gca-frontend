@@ -1131,6 +1131,14 @@ body.mapa-tela-cheia-body{overflow:hidden;}
 .ea-banner.erro{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.5);color:#fca5a5;animation:eaTremor .4s ease;}
 .ea-banner.info{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.4);color:#7dd3fc;}
 .ea-banner.aviso{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.45);color:#fcd34d;}
+/* Tema claro (30/11/2026): os tons claros do escuro somem no fundo branco */
+[data-theme="light"] .ea-serial.ok{background:#ecfdf3;border-color:#86efac;color:#15803d}
+[data-theme="light"] .ea-serial.erro{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
+[data-theme="light"] .ea-banner.ok{background:#ecfdf3;border-color:#86efac;color:#15803d}
+[data-theme="light"] .ea-banner.erro{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
+[data-theme="light"] .ea-banner.info{background:#f0f9ff;border-color:#7dd3fc;color:#0369a1}
+[data-theme="light"] .ea-banner.aviso{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+[data-theme="light"] .ea-banner.aviso div[style*="opacity"]{opacity:1!important;color:#78350f}
 .ea-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px;}
 .ea-resumo-card{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:12px 14px;}
 .ea-resumo-card b{display:block;font-size:24px;font-weight:800;color:var(--text-1);line-height:1.1;}
@@ -33014,20 +33022,20 @@ async function carregarHistAtendEnel() {
     <div class="ea-resumo-card"><b>${validos.length}</b><span>atendimentos</span></div>
     <div class="ea-resumo-card"><b>${validos.reduce((t, a) => t + a.unidades, 0)}</b><span>unidades entregues</span></div>
     <div class="ea-resumo-card"><b>${validos.reduce((t, a) => t + a.seriais, 0)}</b><span>medidores entregues</span></div>
-    <div class="ea-resumo-card"><b style="color:${_eaHist.length - validos.length ? '#fca5a5' : 'var(--text-1)'}">${_eaHist.length - validos.length}</b><span>cancelados</span></div>
-    <div class="ea-resumo-card"><b style="color:${validos.some(a => a.desbloqueios?.length) ? '#fcd34d' : 'var(--text-1)'}">${validos.filter(a => a.desbloqueios?.length).length}</b><span>com desbloqueio</span></div>`;
+    <div class="ea-resumo-card"><b style="color:${_eaHist.length - validos.length ? 'var(--red)' : 'var(--text-1)'}">${_eaHist.length - validos.length}</b><span>cancelados</span></div>
+    <div class="ea-resumo-card"><b style="color:${validos.some(a => a.desbloqueios?.length) ? 'var(--yellow)' : 'var(--text-1)'}">${validos.filter(a => a.desbloqueios?.length).length}</b><span>com desbloqueio</span></div>`;
 
   tbody.innerHTML = _eaHist.length ? _eaHist.map((a, idx) => {
     const seg = Number(a.tempo_segundos || 0);
     const tempo = `${String(Math.floor(seg / 3600)).padStart(2, '0')}:${String(Math.floor((seg % 3600) / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`;
     const cancelado = a.status === 'CANCELADO';
     const tag = cancelado
-      ? `<span style="color:#fca5a5;font-size:11px;font-weight:700" title="${escHtml(a.motivo_cancelamento || '')}">✕ Cancelado</span>`
-      : '<span style="color:#4ade80;font-size:11px;font-weight:700">✓ Válido</span>';
+      ? `<span style="color:var(--red);font-size:11px;font-weight:700" title="${escHtml(a.motivo_cancelamento || '')}">✕ Cancelado</span>`
+      : '<span style="color:var(--green);font-size:11px;font-weight:700">✓ Válido</span>';
     const libs = a.desbloqueios || [];
-    const selo = libs.length ? ` <span style="display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fcd34d;border:1px solid rgba(245,158,11,.5);border-radius:999px;padding:1px 7px;white-space:nowrap"
+    const selo = libs.length ? ` <span style="display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:var(--yellow);border:1px solid var(--yellow);border-radius:999px;padding:1px 7px;white-space:nowrap"
         title="${escHtml(libs.map(l => `${l.material}: ${l.justificativa} (${l.usuario})`).join(' | '))}"><svg class=ic aria-hidden=true><use href=#i-lock-open></use></svg> Liberado</span>` : '';
-    const teto = a.acima_limite ? ` <span style="display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fca5a5;border:1px solid rgba(239,68,68,.5);border-radius:999px;padding:1px 7px;white-space:nowrap"
+    const teto = a.acima_limite ? ` <span style="display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:var(--red);border:1px solid var(--red);border-radius:999px;padding:1px 7px;white-space:nowrap"
         title="${escHtml(`Acima do teto${a.acima_limite.tipo ? ' do tipo ' + a.acima_limite.tipo : ''}: ${a.acima_limite.motivo} (${a.acima_limite.por})`)}"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Acima do teto</span>` : '';
     return `<tr style="${cancelado ? 'opacity:.6' : ''}">
       <td style="font-size:11px">${a.criado_em ? formatarDataHora(a.criado_em) : formatarData(a.data)}</td>
