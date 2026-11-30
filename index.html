@@ -1567,6 +1567,21 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
 </div>
 
 <!-- APP -->
+      <!-- Painel Brasil: decidir o prejuízo do inventário (30/11/2026). Fora do appView: o painel esconde o app -->
+      <div class="modal-overlay hidden" id="modalPbPrejuizo">
+        <div class="modal-box" style="max-width:560px;width:100%">
+          <div class="modal-header">
+            <div><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Decidir o prejuízo</div><div style="font-size:11px;color:var(--text-3)" id="pbPrejInfo"></div></div>
+            <button class="modal-close" onclick="document.getElementById('modalPbPrejuizo').classList.add('hidden')">×</button>
+          </div>
+          <div class="modal-body" id="pbPrejCorpo" style="display:flex;flex-direction:column;gap:10px"></div>
+          <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="document.getElementById('modalPbPrejuizo').classList.add('hidden')">Fechar</button>
+            <button class="btn btn-primary" id="pbPrejBtn" onclick="pbPrejConfirmar()">Confirmar</button>
+          </div>
+        </div>
+      </div>
+
 <div id="appView" class="hidden">
 
   <!-- SIDEBAR -->
@@ -6789,6 +6804,17 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
         </div>
       </div>
 
+      <!-- Tratativa da divergência do inventário (30/11/2026): justificativa + linhas até o saldo bater -->
+      <div class="modal-overlay hidden" id="modalInvTratativa">
+        <div class="modal-box modal-alto" style="max-width:640px;width:100%">
+          <div class="modal-header">
+            <div><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Tratativa da divergência</div><div style="font-size:11px;color:var(--text-3)" id="invTratInfo"></div></div>
+            <button class="modal-close" onclick="fecharTratativaInv()">×</button>
+          </div>
+          <div class="modal-body" id="invTratCorpo" style="display:flex;flex-direction:column;gap:12px"></div>
+        </div>
+      </div>
+
       <!-- Recontagem: escolher quais itens do inventário voltam para contar -->
       <div class="modal-overlay hidden" id="modalInvRecontagem">
         <div class="modal-box modal-alto" style="max-width:560px;width:100%">
@@ -9668,6 +9694,7 @@ async function pbAbaInventarios(el) {
   const ranking = pf.filter(f => f.pct_no_prazo != null).sort((a, b) => b.pct_no_prazo - a.pct_no_prazo || (a.nao_entregue - b.nao_entregue));
   const fora = pf.filter(f => f.pct_no_prazo == null).map(f => f.filial);
   el.innerHTML = `
+    <div id="pbPrejInv"></div>
     <div class="pb-kpis" style="grid-template-columns:repeat(3,1fr)">${kpis}</div>
     <div class="pb-grid2" style="grid-template-columns:2fr 1fr">
       <div class="pb-bloco"><div class="pb-secao">Por filial</div>
@@ -9698,8 +9725,99 @@ async function pbAbaInventarios(el) {
       <div style="font-size:11px;color:var(--text-3);margin-top:8px">Mensal: um por armazém que exige inventário, prazo até o dia 10 do mês (horário de Brasília) · Avulso: sem prazo · Material do cliente: inventário do estoque do cliente, mesmo prazo do mensal.</div>
     </div>`;
   pbInvTabela();
+  pbPrejCarregar();
 }
 function pbInvFiltro(sit) { PBV.situacao = sit; pbAbaInventarios(document.getElementById('pbAbaCorpo')); document.getElementById('pbInvTabela')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+// ── Prejuízos do inventário a definir (30/11/2026) ──
+// A perda lançada na tratativa da divergência chega aqui. Quem tem "Definir o desconto das perdas
+// do inventário" na filial decide: desconto de alguém (gera o desconto aguardando assinatura) ou
+// a empresa assume. Fica no topo da aba Inventários, só para quem tem a permissão.
+let _pbPrej = { lista: [], atual: null, colab: null };
+async function pbPrejCarregar() {
+  const el = document.getElementById('pbPrejInv');
+  if (!el) return;
+  const res = await api('/painel-brasil/prejuizos-inventario?situacao=PENDENTE');
+  if (!res?.ok || !res.pode) { el.innerHTML = ''; return; }
+  const slugs = pbFiliais().map(f => f.slug);
+  _pbPrej.lista = (res.data || []).filter(l => slugs.includes(l.unidade));
+  const ls = _pbPrej.lista;
+  const total = ls.reduce((t, l) => t + Number(l.valor_total || 0), 0);
+  el.innerHTML = `<div class="pb-bloco" style="margin-bottom:14px">
+    <div class="pb-secao" style="margin-bottom:4px"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Prejuízos do inventário a definir</div>
+    <div style="font-size:11px;color:var(--text-3);margin-bottom:10px">Perdas lançadas na tratativa das divergências. Decida: desconto de um responsável ou a empresa assume.</div>
+    ${!ls.length ? '<div class="pb-vazio">Nenhum prejuízo esperando decisão.</div>' : `
+    <div style="font-size:12px;margin-bottom:8px"><b>${ls.length}</b> esperando decisão · <b>${finR$(total)}</b></div>
+    <div class="pb-tabela-wrap" style="max-height:420px"><table class="pb-tabela"><thead><tr>
+      <th>Filial</th><th>Armazém</th><th>Item</th><th class="num">Qtd.</th><th class="num">Valor</th><th>Justificativa</th><th>Lançado por</th><th>Quando</th><th></th></tr></thead><tbody>
+      ${ls.map(l => `<tr><td>${escHtml(l.filial)}</td><td>${escHtml(l.nome_armazem || '')}</td><td style="white-space:normal;min-width:160px">${escHtml(l.nome_item || '')}</td>
+        <td class="num">${pbNum(l.quantidade)}</td><td class="num">${finR$(l.valor_total || 0)}</td>
+        <td style="white-space:normal;min-width:220px;font-size:11px">${escHtml(l.justificativa || '')}${l.observacao ? `<div style="color:var(--text-3)">${escHtml(l.observacao)}</div>` : ''}</td>
+        <td>${escHtml(l.usuario || '')}</td><td>${pbDataHora(l.criado_em)}</td>
+        <td><button class="row-action" onclick="pbPrejAbrir('${escJs(l.id)}')">Decidir</button></td></tr>`).join('')}
+    </tbody></table></div>`}
+  </div>`;
+}
+function pbPrejAbrir(id) {
+  const l = _pbPrej.lista.find(x => x.id === id);
+  if (!l) return;
+  _pbPrej.atual = l; _pbPrej.colab = null;
+  document.getElementById('pbPrejInfo').textContent = `${l.filial} · ${l.nome_armazem || ''} · ${l.nome_item} · ${pbNum(l.quantidade)} un · ${finR$(l.valor_total || 0)}`;
+  const max = Math.max(1, Math.floor((Number(l.valor_total) || 0) / 60 + 1e-9));
+  document.getElementById('pbPrejCorpo').innerHTML = `
+    <div style="font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px">
+      <div style="font-size:11px;color:var(--text-3)">Justificativa de ${escHtml(l.justificado_por || '')}</div>${escHtml(l.justificativa || '—')}</div>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer"><input type="radio" name="pbPrejDec" value="DESCONTO" checked onchange="pbPrejModo()"> Desconto de um responsável</label>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer"><input type="radio" name="pbPrejDec" value="EMPRESA" onchange="pbPrejModo()"> A empresa assume</label>
+    <div id="pbPrejDesconto" style="display:flex;flex-direction:column;gap:6px">
+      <input id="pbPrejBusca" class="form-input" placeholder="Buscar colaborador da filial (nome ou matrícula)" oninput="pbPrejBuscar()">
+      <div id="pbPrejColabs" style="display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto"></div>
+      <div id="pbPrejEscolhido" style="font-size:12px;color:var(--text-2)">Nenhum colaborador escolhido.</div>
+      <label style="font-size:12px;color:var(--text-2)">Parcelas (mínimo R$ 60 por parcela)
+        <select id="pbPrejParcelas" class="form-input" style="width:120px;margin-top:4px">${Array.from({ length: max }, (_, i) => `<option value="${i + 1}">${i + 1}x</option>`).join('')}</select></label>
+    </div>
+    <textarea id="pbPrejMotivo" class="form-input" rows="2" placeholder="Motivo da decisão (obrigatório)"></textarea>`;
+  document.getElementById('modalPbPrejuizo').classList.remove('hidden');
+}
+function pbPrejModo() {
+  const dec = document.querySelector('input[name="pbPrejDec"]:checked')?.value;
+  document.getElementById('pbPrejDesconto').style.display = dec === 'DESCONTO' ? 'flex' : 'none';
+}
+let _pbPrejTimer = null;
+function pbPrejBuscar() {
+  clearTimeout(_pbPrejTimer);
+  _pbPrejTimer = setTimeout(async () => {
+    const q = document.getElementById('pbPrejBusca').value.trim();
+    const box = document.getElementById('pbPrejColabs');
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    const res = await api(`/painel-brasil/prejuizos-inventario/${encodeURIComponent(_pbPrej.atual.id)}/colaboradores?q=${encodeURIComponent(q)}`);
+    const cs = res?.data || [];
+    box.innerHTML = cs.length ? cs.map(c => `<button class="row-action" style="text-align:left;justify-content:flex-start" onclick="pbPrejEscolher('${escJs(c.id)}','${escJs(c.nome)}','${escJs(c.matricula || '')}')">
+      ${escHtml(c.nome)}${c.matricula ? ` · ${escHtml(c.matricula)}` : ''}${c.funcao ? ` · <span style="color:var(--text-3)">${escHtml(c.funcao)}</span>` : ''}</button>`).join('')
+      : '<div style="font-size:12px;color:var(--text-3)">Ninguém encontrado nesta filial.</div>';
+  }, 300);
+}
+function pbPrejEscolher(id, nome, matricula) {
+  _pbPrej.colab = { id, nome };
+  document.getElementById('pbPrejEscolhido').innerHTML = `Paga: <b>${escHtml(nome)}</b>${matricula ? ` · ${escHtml(matricula)}` : ''}`;
+  document.getElementById('pbPrejColabs').innerHTML = '';
+}
+async function pbPrejConfirmar() {
+  const l = _pbPrej.atual; if (!l) return;
+  const decisao = document.querySelector('input[name="pbPrejDec"]:checked')?.value;
+  const motivo = document.getElementById('pbPrejMotivo').value.trim();
+  if (motivo.length < 10) { toast('Escreva o motivo da decisão (mínimo 10 letras)', 'warn'); return; }
+  const corpo = { decisao, motivo };
+  if (decisao === 'DESCONTO') {
+    if (!_pbPrej.colab) { toast('Escolha o colaborador que vai pagar', 'warn'); return; }
+    corpo.colaborador_id = _pbPrej.colab.id;
+    corpo.parcelas = Number(document.getElementById('pbPrejParcelas').value) || 1;
+  }
+  const res = await api(`/painel-brasil/prejuizos-inventario/${encodeURIComponent(l.id)}/decidir`, { method: 'POST', body: JSON.stringify(corpo) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao decidir', 'error'); return; }
+  toast(decisao === 'DESCONTO' ? 'Desconto gerado: aguardando a assinatura do colaborador (tela Descontos da filial)' : 'Registrado: a empresa assume', 'success', 6000);
+  document.getElementById('modalPbPrejuizo').classList.add('hidden');
+  pbPrejCarregar();
+}
 function pbInvFiltradas() {
   const slugs = pbFiliais().map(f => f.slug);
   return (PB.inv?.linhas || []).filter(l => slugs.includes(l.slug)
@@ -20294,8 +20412,8 @@ function renderDetalheInventario() {
 
   // Corrigir e recontar só com o inventário fechado: durante a recontagem a contagem ainda vai mudar
   const fechado = inv.status === 'ENTREGUE';
-  const temDivergenciaPendente = itens.some(i => i.divergencia && !i.corrigido);
-  const podeRecontar = itens.some(i => !i.corrigido);
+  const temDivergenciaPendente = !inv.exige_tratativa && itens.some(i => i.divergencia && !i.corrigido);
+  const podeRecontar = itens.some(i => !i.corrigido && !invTratFechado(i));
   document.getElementById('invDetAcoes').innerHTML = !fechado ? '' : [
     temDivergenciaPendente ? `<button class="btn btn-primary" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" onclick="corrigirTodasDivergenciasInv()"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Corrigir todas as divergências</button>` : '',
     podeRecontar ? `<button class="btn btn-ghost" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" onclick="abrirRecontagemInv()"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> Recontar itens</button>` : '',
@@ -20303,7 +20421,14 @@ function renderDetalheInventario() {
 
   // Uma linha por rodada, da contagem inicial às recontagens — só quando houve recontagem
   const rodEl = document.getElementById('invDetRodadas');
-  rodEl.innerHTML = (rodadas || []).length > 1 ? `
+  const travadosInv = itens.filter(i => i.travado);
+  const atrasadosInv = travadosInv.filter(i => i.tratativa_prazo && new Date(i.tratativa_prazo).getTime() < Date.now());
+  const avisoTrat = inv.exige_tratativa && travadosInv.length ? `
+    <div class="ea-banner ${atrasadosInv.length ? 'erro' : 'aviso'}" style="animation:none;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:8px">
+      <div><strong><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${travadosInv.length} item(ns) travado(s) esperando tratativa${atrasadosInv.length ? ` · ${atrasadosInv.length} com prazo vencido` : ''}</strong></div>
+      <div style="font-size:11px">Cada divergência precisa de justificativa e tratativa em até 2 dias. Enquanto isso o item não tem entrada, saída nem transferência neste armazém. Clique em "Tratativa" no item.</div>
+    </div>` : '';
+  rodEl.innerHTML = avisoTrat + ((rodadas || []).length > 1 ? `
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px 12px;display:flex;flex-direction:column;gap:6px">
       <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> Contagens</div>
       ${rodadas.map(r => {
@@ -20317,7 +20442,7 @@ function renderDetalheInventario() {
           ${r.rodada > 1 && r.motivo ? `<div style="font-size:11px;color:var(--text-3)">Motivo: ${escHtml(r.motivo)}</div>` : ''}
         </div>`;
       }).join('')}
-    </div>` : '';
+    </div>` : '');
 
   document.getElementById('invDetItensBody').innerHTML = itens.map(it => {
     // Item que sofreu movimentação liberada DEPOIS de ser contado: a contagem estava certa
@@ -20349,7 +20474,13 @@ function renderDetalheInventario() {
       ? `<span style="color:var(--text-3);font-size:11px">não</span>`
       : it.divergencia_reclassificada
         ? `<span style="color:var(--text-3);font-weight:600;font-size:11px">justificada</span>`
-        : `<span style="color:#ef4444;font-weight:700;font-size:11px">SIM${it.corrigido ? ' ✓ corrigido' : ''}</span>`;
+        : it.tratativa_status === 'TRATADA'
+        ? `<span style="color:var(--green);font-weight:700;font-size:11px">SIM · tratada</span>`
+        : it.travado
+        ? `<span style="color:var(--red);font-weight:700;font-size:11px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> SIM · travado</span><div style="font-size:10px">${invTratPrazo(it)}</div>`
+        : `<span style="color:var(--red);font-weight:700;font-size:11px">SIM${it.corrigido ? ' ✓ corrigido' : ''}</span>`;
+    const marcaTrat = it.tratativa_justificativa && !it.divergencia_reclassificada ? `
+      <div style="font-size:10px;color:var(--text-3);margin-top:3px;line-height:1.4"><svg class=ic aria-hidden=true><use href=#i-message-square></use></svg> ${escHtml(it.tratativa_justificativa)}</div>` : '';
 
     // Contagens anteriores do item (a última é a que está nas colunas)
     const anteriores = it.contagens_anteriores || [];
@@ -20362,15 +20493,16 @@ function renderDetalheInventario() {
 
     return `
     <tr>
-      <td class="td-main" style="white-space:normal;min-width:200px">${escHtml(it.nome_item||'—')}${marcaMovimento}${avisoLiberacao}${marcaReclass}${marcaHist}</td>
+      <td class="td-main" style="white-space:normal;min-width:200px">${escHtml(it.nome_item||'—')}${marcaMovimento}${avisoLiberacao}${marcaReclass}${marcaTrat}${marcaHist}</td>
       <td style="text-align:center">${it.saldo_na_contagem ?? it.saldo_gca ?? '—'}</td>
       <td style="text-align:center;font-weight:700">${it.saldo_contado ?? '—'}</td>
       <td style="text-align:center;${nCont > 1 ? 'font-weight:700;color:var(--accent-text)' : 'color:var(--text-3)'}">${nCont}ª</td>
       <td>${tagDiverg}</td>
       <td style="font-size:11px;color:var(--text-3)">${escHtml(it.nome_contador||'—')}</td>
       <td style="white-space:normal;line-height:2">
-        ${fechado && it.divergencia && !it.corrigido ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="corrigirDivergenciaInv('${escJs(it.id)}')">Corrigir</button>` : ''}
-        ${fechado && it.divergencia ? (it.divergencia_reclassificada
+        ${fechado && it.divergencia && !it.corrigido && !_invDetalheAberto.inventario.exige_tratativa ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="corrigirDivergenciaInv('${escJs(it.id)}')">Corrigir</button>` : ''}
+        ${it.tratativa_status && (it.travado || (it.tratativas || []).length) ? `<button class="row-action" style="${it.travado ? 'color:var(--accent-text);font-weight:700' : ''}" onclick="abrirTratativaInv('${escJs(it.id)}')">${it.travado ? 'Tratativa' : 'Ver tratativa'}</button>` : ''}
+        ${fechado && it.divergencia && !invTratFechado(it) ? (it.divergencia_reclassificada
             ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="reclassificarDivergencia('${escJs(it.id)}', true)">Desfazer</button>`
             : `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="reclassificarDivergencia('${escJs(it.id)}', false)">Não é divergência</button>`) : ''}
       </td>
@@ -20401,6 +20533,142 @@ async function reclassificarDivergencia(itemId, desfazer) {
   } else toast(res?.erro || 'Erro ao reclassificar', 'error');
 }
 
+// ── Tratativa da divergência (30/11/2026) ──
+// Toda divergência precisa de justificativa (primeiro) e de tratativa: as linhas explicam a
+// diferença até o saldo bater com a contagem. Enquanto isso o item fica travado no armazém.
+let _invTrat = null;
+const INV_TRAT_ROT = { SAIDA_NAO_LANCADA: 'Saída que não foi lançada', ENTRADA_NAO_LANCADA: 'Entrada que não foi lançada',
+  PERDA: 'Perda (sumiu, sem explicação)', SOBRA: 'Sobra (sem explicação)' };
+const INV_TRAT_LANC = {
+  SAIDA_NAO_LANCADA: ['Atendimento', 'Saída (aba Saída)', 'Transferência entre armazéns', 'Transferência entre filiais', 'Laudo / descarte NR10', 'Outro'],
+  ENTRADA_NAO_LANCADA: ['Entrada de NF', 'Devolução de colaborador', 'Transferência recebida', 'Recuperação', 'Outro'],
+};
+const INV_TRAT_SIT = { ABERTA: 'liberado para lançar', USADA: 'lançado', FEITA: 'lançado pelo GCA', CANCELADA: 'cancelado', EXPIRADA: 'expirou' };
+const invTratFechado = (i) => i.tratativa_status === 'EM_TRATATIVA' || (i.tratativa_status === 'TRATADA' && !i.divergencia_reclassificada);
+const invNum = (n) => String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',');
+function invTratPrazo(it) {
+  if (!it.tratativa_prazo) return '';
+  const ms = new Date(it.tratativa_prazo).getTime() - Date.now();
+  if (ms < 0) return '<span style="color:var(--red);font-weight:700">prazo vencido</span>';
+  const h = Math.ceil(ms / 3600e3);
+  return `<span style="color:var(--text-2)">faltam ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h`}</span>`;
+}
+function abrirTratativaInv(itemId) {
+  _invTrat = itemId;
+  renderTratativaInv();
+  document.getElementById('modalInvTratativa').classList.remove('hidden');
+}
+function fecharTratativaInv() { document.getElementById('modalInvTratativa').classList.add('hidden'); _invTrat = null; }
+function renderTratativaInv() {
+  const it = (_invDetalheAberto?.itens || []).find(i => i.id === _invTrat);
+  if (!it) { fecharTratativaInv(); return; }
+  const ref = Number(it.saldo_na_contagem ?? it.saldo_gca ?? 0), cont = Number(it.saldo_contado ?? 0);
+  const resto = Number(it.diferenca_restante ?? 0);
+  const justificado = !!it.tratativa_justificativa;
+  const podeLancar = it.travado && justificado && resto !== 0;
+  document.getElementById('invTratInfo').innerHTML = `${escHtml(it.nome_item || '')} · ${escHtml(_invDetalheAberto.inventario.nome_armazem || '')} · ${invTratPrazo(it)}`;
+  const linhas = it.tratativas || [];
+  const tipos = resto < 0 ? ['SAIDA_NAO_LANCADA', 'PERDA'] : ['ENTRADA_NAO_LANCADA', 'SOBRA'];
+  // Liberação aberta ainda não usada já "reserva" parte da diferença
+  const reservado = linhas.filter(l => l.status === 'ABERTA' && (!l.expira_em || new Date(l.expira_em).getTime() > Date.now()))
+    .reduce((t, l) => t + Number(l.quantidade) - Number(l.quantidade_usada || 0), 0);
+  const sugerido = Math.max(0, Math.round((Math.abs(resto) - reservado) * 100) / 100);
+  document.getElementById('invTratCorpo').innerHTML = `
+    <div class="ea-resumo" style="margin:0">
+      <div class="ea-resumo-card"><b>${invNum(ref)}</b><span>sistema na contagem</span></div>
+      <div class="ea-resumo-card"><b>${invNum(cont)}</b><span>contado</span></div>
+      <div class="ea-resumo-card"><b style="color:${resto ? 'var(--red)' : 'var(--green)'}">${resto ? invNum(Math.abs(resto)) : '0'}</b><span>${resto < 0 ? 'falta explicar (faltou)' : resto > 0 ? 'falta explicar (sobrou)' : 'saldo bate'}</span></div>
+    </div>
+    <div style="font-size:11px;color:var(--text-3);line-height:1.5"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg>
+      ${it.travado ? 'Este item está travado neste armazém (nenhuma entrada, saída ou transferência) até o saldo bater com a contagem.' : 'Tratativa concluída: o item foi destravado.'}</div>
+
+    <div>
+      <div style="font-size:12px;font-weight:700;color:var(--text-1);margin-bottom:6px">1. Justificativa — o que aconteceu?</div>
+      ${justificado ? `<div style="font-size:12px;color:var(--text-1);background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px;white-space:pre-wrap">${escHtml(it.tratativa_justificativa)}</div>
+        <div style="font-size:10px;color:var(--text-3);margin-top:3px">${escHtml(it.justificado_por || '')}${it.justificado_em ? ' · ' + formatarDataHora(it.justificado_em) : ''}
+          ${it.travado ? ` · <a href="#" onclick="event.preventDefault();invTratEditarJust()">editar</a>` : ''}</div>` : ''}
+      <div id="invTratJustBox" class="${justificado ? 'hidden' : ''}" style="display:flex;flex-direction:column;gap:6px">
+        <textarea id="invTratJust" class="form-input" rows="3" placeholder="Ex.: atendimento do João em 12/11 não foi lançado no sistema; o restante não foi encontrado.">${escHtml(it.tratativa_justificativa || '')}</textarea>
+        <div><button class="btn btn-primary" style="font-size:12px" data-perm-btn="inventario_ajustar_divergencia" onclick="salvarJustificativaInv()">Salvar justificativa</button></div>
+      </div>
+    </div>
+
+    <div>
+      <div style="font-size:12px;font-weight:700;color:var(--text-1);margin-bottom:6px">2. Tratativa — de onde veio a diferença</div>
+      ${linhas.length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">${linhas.map(l => `
+        <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px;font-size:12px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between">
+          <div style="line-height:1.45">
+            <b>${escHtml(INV_TRAT_ROT[l.tipo] || l.tipo)}</b>: ${invNum(l.quantidade)}${l.lancamento ? ` · ${escHtml(l.lancamento)}` : ''}
+            <span style="color:var(--text-3)"> · ${escHtml(INV_TRAT_SIT[l.status] || l.status)}${l.status === 'ABERTA' && l.expira_em ? ` até ${formatarDataHora(l.expira_em)}` : ''}${Number(l.quantidade_usada) && l.status === 'ABERTA' ? ` (${invNum(l.quantidade_usada)} já lançado)` : ''}</span>
+            ${l.tipo === 'PERDA' ? `<div style="font-size:11px;color:var(--text-3)">Valor ${finR$(l.valor_total || 0)} · ${l.decisao === 'PENDENTE' ? 'aguardando a decisão no Painel Brasil' : l.decisao === 'DESCONTO' ? `desconto de ${escHtml(l.colaborador_nome || '')}` : 'a empresa assumiu'}</div>` : ''}
+            ${l.observacao ? `<div style="font-size:11px;color:var(--text-3)">${escHtml(l.observacao)}</div>` : ''}
+            <div style="font-size:10px;color:var(--text-3)">${escHtml(l.usuario || '')} · ${formatarDataHora(l.criado_em)}</div>
+          </div>
+          ${l.status === 'ABERTA' ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="cancelarLinhaTratativaInv('${escJs(l.id)}')">Cancelar</button>` : ''}
+        </div>`).join('')}</div>` : ''}
+      ${!it.travado ? '' : !justificado ? '<div style="font-size:12px;color:var(--text-3)">Escreva e salve a justificativa primeiro; a correção vem depois.</div>' : resto === 0 ? '' : `
+      <div style="display:grid;grid-template-columns:1fr 110px;gap:8px">
+        <select id="invTratTipo" class="form-input" onchange="invTratTrocarTipo()">${tipos.map(x => `<option value="${x}">${INV_TRAT_ROT[x]}</option>`).join('')}</select>
+        <input id="invTratQtd" type="number" class="form-input" min="0" step="any" value="${sugerido || ''}" placeholder="Qtd.">
+        <select id="invTratLanc" class="form-input" style="grid-column:span 2"></select>
+        <input id="invTratObs" class="form-input" style="grid-column:span 2" maxlength="500" placeholder="Observação (opcional): nome, número, data...">
+      </div>
+      <div id="invTratAjuda" style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.5"></div>
+      ${reservado ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px">${invNum(reservado)} já liberado(s) esperando o lançamento; falta explicar ${invNum(sugerido)}.</div>` : ''}
+      <div style="margin-top:8px"><button class="btn btn-primary" style="font-size:12px" id="invTratBtn" data-perm-btn="inventario_ajustar_divergencia" onclick="lancarTratativaInv()">Lançar</button></div>`}
+    </div>`;
+  if (podeLancar) invTratTrocarTipo();
+  aplicarPermissoesMenu();
+}
+function invTratEditarJust() { document.getElementById('invTratJustBox')?.classList.remove('hidden'); document.getElementById('invTratJust')?.focus(); }
+function invTratTrocarTipo() {
+  const tipo = document.getElementById('invTratTipo')?.value;
+  const lanc = document.getElementById('invTratLanc');
+  if (!tipo || !lanc) return;
+  const opcoes = INV_TRAT_LANC[tipo] || [];
+  lanc.innerHTML = opcoes.map(o => `<option>${escHtml(o)}</option>`).join('');
+  lanc.style.display = opcoes.length ? '' : 'none';
+  document.getElementById('invTratAjuda').innerHTML = {
+    SAIDA_NAO_LANCADA: 'Libera o item por 4 horas, só para você e só nesta quantidade. Depois faça o lançamento na tela normal (ex.: o atendimento, com assinatura). Quem baixa o estoque é o lançamento.',
+    ENTRADA_NAO_LANCADA: 'Libera o item por 4 horas, só para você e só nesta quantidade. Depois faça a entrada na tela normal (NF, devolução, transferência...).',
+    PERDA: 'Sai do estoque agora como "Perda de inventário", com o valor do cadastro. Vai para o Painel Brasil, onde o responsável decide o desconto ou se a empresa assume.',
+    SOBRA: 'Entra no estoque agora como "Sobra de inventário". A sobra não compensa a falta de outro item.',
+  }[tipo] || '';
+}
+async function salvarJustificativaInv() {
+  const texto = document.getElementById('invTratJust').value.trim();
+  if (texto.length < 15) { toast('Explique o que aconteceu (mínimo 15 letras)', 'warn'); return; }
+  const res = await api(`/inventario/${_invDetalheAberto.id}/itens/${_invTrat}/justificar`, { method: 'POST', body: JSON.stringify({ justificativa: texto }) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao salvar', 'error'); return; }
+  toast('Justificativa salva', 'success');
+  await invTratRecarregar();
+}
+async function lancarTratativaInv() {
+  const tipo = document.getElementById('invTratTipo').value;
+  const quantidade = Number(String(document.getElementById('invTratQtd').value).replace(',', '.'));
+  const lancamento = INV_TRAT_LANC[tipo] ? document.getElementById('invTratLanc').value : '';
+  const observacao = document.getElementById('invTratObs').value.trim();
+  if (!(quantidade > 0)) { toast('Informe a quantidade', 'warn'); return; }
+  if ((tipo === 'PERDA' || tipo === 'SOBRA') && !confirm(`${INV_TRAT_ROT[tipo]}: ${invNum(quantidade)}.\n\nIsso ${tipo === 'PERDA' ? 'tira do' : 'coloca no'} estoque agora. Confirma?`)) return;
+  const res = await api(`/inventario/${_invDetalheAberto.id}/itens/${_invTrat}/tratativa`, { method: 'POST', body: JSON.stringify({ tipo, quantidade, lancamento, observacao }) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao lançar', 'error'); return; }
+  if (res.liberado) toast(res.mensagem, 'success', 9000);
+  else toast(res.concluida ? 'Tratativa concluída: o item foi destravado' : 'Lançado', 'success');
+  await invTratRecarregar();
+}
+async function cancelarLinhaTratativaInv(linhaId) {
+  if (!confirm('Cancelar esta liberação? O que já foi lançado por ela continua valendo.')) return;
+  const res = await api(`/inventario/${_invDetalheAberto.id}/tratativas/${linhaId}/cancelar`, { method: 'POST' });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao cancelar', 'error'); return; }
+  await invTratRecarregar();
+}
+async function invTratRecarregar() {
+  const id = _invTrat;
+  await abrirDetalheInventario(_invDetalheAberto.id);
+  carregarInventarioHistorico?.();
+  if (id) { _invTrat = id; renderTratativaInv(); }
+}
+
 async function corrigirDivergenciaInv(itemId) {
   const res = await api(`/inventario/${_invDetalheAberto.id}/corrigir-divergencia`, { method: 'POST', body: JSON.stringify({ inventario_item_id: itemId }) });
   if (res?.ok) { toast('Divergência corrigida!', 'success'); await abrirDetalheInventario(_invDetalheAberto.id); }
@@ -20418,7 +20686,7 @@ async function corrigirTodasDivergenciasInv() {
 // Só os divergentes, o inventário todo ou os itens escolhidos. Item com o estoque já
 // ajustado não volta: o saldo dele já foi levado à contagem.
 let _invRec = { modo: 'DIVERGENTES', marcados: new Set() };
-const invRecDivergente = (i) => i.divergencia && !i.divergencia_reclassificada && !i.corrigido;
+const invRecDivergente = (i) => i.divergencia && !i.divergencia_reclassificada && !i.corrigido && !invTratFechado(i);
 
 function abrirRecontagemInv() {
   const { inventario: inv, itens } = _invDetalheAberto;
@@ -23096,7 +23364,8 @@ function abrirPermissoes(id) {
   // Somente Painel Brasil (13/10/2026): não opera filial; a única escolha é ver ou não o financeiro
   if (u.role === 'painel') {
     _usrPermissoes = { painel_brasil: true, ...(_usrPermissoes.painel_financeiro === true ? { painel_financeiro: true } : {}),
-      ...(_usrPermissoes.editar_metas_painel === true ? { editar_metas_painel: true } : {}) };
+      ...(_usrPermissoes.editar_metas_painel === true ? { editar_metas_painel: true } : {}),
+      ...(_usrPermissoes.definir_desconto_inventario === true ? { definir_desconto_inventario: true } : {}) };
     _usrExcecoes = {};
     document.querySelectorAll('#permissoesPanel .card-actions button').forEach(b => { b.style.display = ''; });
     document.getElementById('permissoesGrid').innerHTML = `<div style="grid-column:span 3;padding:14px;border:1px solid var(--border);border-radius:var(--radius-md)">
@@ -23108,6 +23377,9 @@ function abrirPermissoes(id) {
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;margin-top:6px">
         <input type="checkbox" id="permPainelMetas" ${_usrPermissoes.editar_metas_painel === true ? 'checked' : ''}
           onchange="usrPainelPermissoes()"> Editar as metas do painel</label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;margin-top:6px">
+        <input type="checkbox" id="permPainelPrejuizo" ${_usrPermissoes.definir_desconto_inventario === true ? 'checked' : ''}
+          onchange="usrPainelPermissoes()"> Definir o desconto das perdas do inventário</label>
     </div>`;
     return;
   }
@@ -23135,7 +23407,8 @@ const USR_PERMS_GLOBAIS = ['painel_brasil', 'gerenciar_usuarios', 'editar_metas_
 function usrPainelPermissoes() {
   _usrPermissoes = { painel_brasil: true,
     ...(document.getElementById('permPainelFin')?.checked ? { painel_financeiro: true } : {}),
-    ...(document.getElementById('permPainelMetas')?.checked ? { editar_metas_painel: true } : {}) };
+    ...(document.getElementById('permPainelMetas')?.checked ? { editar_metas_painel: true } : {}),
+    ...(document.getElementById('permPainelPrejuizo')?.checked ? { definir_desconto_inventario: true } : {}) };
 }
 let _usrExcecoes = {}, _usrPermFilial = '', _usrFiliaisAlvo = [], _usrPermAlvo = null;
 function usrLerObjeto(v) {
@@ -23480,7 +23753,8 @@ const PERMISSOES_SCHEMA = {
     ver_descarte:'Descarte de materiais', ver_recuperados:'Recuperados',
     ver_indicadores:'Ver indicadores',
     painel_brasil:'Painel Brasil (todas as filiais da pessoa, lado a lado)',
-    editar_metas_painel:'Editar as metas do Painel Brasil (todas as filiais da pessoa)'
+    editar_metas_painel:'Editar as metas do Painel Brasil (todas as filiais da pessoa)',
+    definir_desconto_inventario:'Definir o desconto das perdas do inventário (Painel Brasil, por filial)'
   }},
   cadastros: { label:'Cadastros', icon:'<svg class=ic aria-hidden=true><use href=#i-folder-kanban></use></svg>', itens:{
     cadastrar_itens:'Cadastrar/editar itens', cadastrar_colaboradores:'Cadastrar/editar colaboradores',
@@ -23497,7 +23771,7 @@ const PERMISSOES_SCHEMA = {
     inventario_ver_historico:'Ver histórico de inventários',
     inventario_liberar_atraso:'Liberar inventário atrasado',
     inventario_avulso:'Abrir inventário avulso (a qualquer momento)',
-    inventario_ajustar_divergencia:'Ajustar estoque por divergência',
+    inventario_ajustar_divergencia:'Tratar divergência do inventário (justificativa e tratativa)',
     inventario_liberar_movimentacao:'Liberar movimentação durante o inventário'
   }},
   logistica: { label:'Logística', icon:'<svg class=ic aria-hidden=true><use href=#i-truck></use></svg>', itens:{
@@ -40583,6 +40857,8 @@ const NOTIF_TIPOS = {
   DESLIGAMENTO_NOVO:     { icone: 'user-x',         cor: 'red' },   // item 7, parte 3
   DESLIGAMENTOS_AGUARDANDO: { icone: 'user-x',      cor: 'yel' },
   DESCONTO_GERADO:       { icone: 'wallet',         cor: 'red' },
+  INVENTARIO_DIVERGENCIA: { icone: 'lock',          cor: 'yel' },   // tratativa da divergência (30/11/2026)
+  INVENTARIO_TRATATIVA_ATRASADA: { icone: 'lock',   cor: 'red' },
 };
 const NOTIF_DA_LOGISTICA = ['VOU_VIAJAR', 'VIAGENS_AVISADAS_HOJE', 'CARGAS_AGUARDANDO'];
 const notifIcone = (nome) => `<svg class=ic aria-hidden=true><use href=#i-${nome}></use></svg>`;
@@ -40915,6 +41191,10 @@ function notifAbrir(n) {
     if (!temPermissao('descontos')) return;
     showView('descontos', document.querySelector('.nav-item[data-view="descontos"]'));
     if (n.ref_id) descDetalhes(n.ref_id);
+  } else if (n.tipo === 'INVENTARIO_DIVERGENCIA' || n.tipo === 'INVENTARIO_TRATATIVA_ATRASADA') {
+    if (!temPermissao('inventario_ver_historico')) return;
+    showView('inventario', document.querySelector('.nav-item[data-view="inventario"]'));
+    if (n.tipo === 'INVENTARIO_DIVERGENCIA' && n.ref_id) abrirDetalheInventario(n.ref_id);
   }
 }
 async function notifDestacarLinha(seletor) {
