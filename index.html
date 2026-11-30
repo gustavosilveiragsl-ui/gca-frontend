@@ -8443,6 +8443,7 @@ function pbMetaFmt(ind, v) {
   if (v == null) return '—';
   if (ind.medida === 'pct') return pbPct(v);
   if (ind.medida === 'qtd') return pbNum(v);
+  if (ind.medida === 'din') return pbDinheiro(v);
   return pbHorasUteis(v);
 }
 // Junta filiais: tempos = soma ÷ quantidade; % = atendidas ÷ feitas; zerados = soma
@@ -8451,6 +8452,8 @@ function pbMetaJuntar(ind, partes) {
   if (!n) return null;
   if (ind.medida === 'pct') return Math.round(soma / n * 1000) / 10;
   if (ind.medida === 'qtd') return soma;
+  // R$ por mês (30/11/2026): o Brasil soma as filiais e divide pelos meses do período
+  if (ind.medida === 'din') return Math.round(soma / Math.max(...partes.map(x => Number(x?.n) || 0)) * 100) / 100;
   return Math.round(soma / n * 10) / 10;
 }
 const pbMetaBateu = (ind, v, meta) => (v == null || meta == null) ? null : (ind.sentido === 'maior' ? v >= meta : v <= meta);
@@ -8484,7 +8487,9 @@ async function pbAbaMetas(el) {
       cls = comMeta.length ? (bateram === comMeta.length ? 'bateu' : 'alerta') : '';
     }
     const base = ind.chave === 'sol_atendidas' ? `${pbNum(fs.reduce((t, f) => t + (f.total[ind.chave]?.soma || 0), 0))} de ${pbNum(n)} pedidos`
-      : ind.chave === 'itens_zerados' ? (fs[0]?.corte_zerados ? `em ${formatarData(fs[0].corte_zerados)}` : '') : `${pbNum(n)} caso(s)`;
+      : ind.chave === 'itens_zerados' ? (fs[0]?.corte_zerados ? `em ${formatarData(fs[0].corte_zerados)}` : '')
+      : ind.medida === 'pct' ? `${pbNum(n)} inventário(s)`
+      : ind.medida === 'din' ? (M.meses.length > 1 ? 'média por mês' : 'no mês') : `${pbNum(n)} caso(s)`;
     return pbKpi(escHtml(ind.titulo), pbMetaFmt(ind, v), `${base}${base ? ' · ' : ''}${det}`, cls, `pbMetasDetalhe('${ind.chave}')`, i);
   }).join('');
   const celula = (f, ind) => {
@@ -8496,7 +8501,7 @@ async function pbAbaMetas(el) {
   const indGraf = PB.metasGraf && inds.some(i => i.chave === PB.metasGraf) ? PB.metasGraf : inds[1].chave;
   el.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-      <div style="font-size:12px;color:var(--text-3);flex:1;min-width:240px">Tempos em dias úteis: segunda a sexta, as 24 horas (sábado e domingo não contam). Verde = bateu a meta, vermelho = não bateu. Clique num número para ver a lista.</div>
+      <div style="font-size:12px;color:var(--text-3);flex:1;min-width:240px">Tempos em dias úteis: segunda a sexta, as 24 horas (sábado e domingo não contam). Valores em R$ são por mês. Verde = bateu a meta, vermelho = não bateu. Clique num número para ver a lista.</div>
       ${M.pode_editar ? '<button class="btn btn-primary" id="pbMetasEditar" onclick="pbMetasEditar()"><svg class=ic aria-hidden=true><use href=#i-pencil></use></svg> Editar metas</button>' : ''}
     </div>
     <div class="pb-kpis" style="grid-template-columns:repeat(4,1fr)">${kpis}</div>
@@ -8521,7 +8526,7 @@ async function pbAbaMetas(el) {
   if (umaFilial && fs[0].metas[ind.chave] != null) datasets.push({ label: 'Meta', data: M.meses.map(() => fs[0].metas[ind.chave]), borderColor: texto, borderDash: [6, 4], borderWidth: 2, pointRadius: 0 });
   const opts = pbOpcoesGrafico(texto, grade);
   opts.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}: ${pbMetaFmt(ind, c.raw)}` } };
-  opts.scales.y.ticks.callback = (v) => ind.medida === 'pct' ? `${v}%` : ind.medida === 'horas' ? `${v} h` : v;
+  opts.scales.y.ticks.callback = (v) => ind.medida === 'pct' ? `${v}%` : ind.medida === 'horas' ? `${v} h` : ind.medida === 'din' ? pbDinheiro(v) : v;
   PB.charts.metas = new Chart(document.getElementById('pbGrafMetas'), { type: 'line', options: opts,
     data: { labels: M.meses.map(m => { const [a, mm] = m.split('-'); return `${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(mm) - 1]}/${a.slice(2)}`; }), datasets } });
 }
@@ -8543,12 +8548,14 @@ async function pbMetasDetalhe(chave, filial) {
 function pbMetasEditar() {
   const M = PB.metas; if (!M?.pode_editar) return;
   const inds = M.indicadores;
-  const rotulo = (ind) => ind.medida === 'pct' ? '% mínima' : ind.medida === 'qtd' ? 'quantidade máxima' : 'horas máximas';
-  const html = `<div style="font-size:12px;color:var(--text-3);margin-bottom:10px">Deixe em branco para não ter meta. Tempos em horas de dias úteis (24 h = 1 dia útil; 48 h = 2 dias).</div>
+  const rotulo = (ind) => ind.medida === 'pct' ? '% mínima' : ind.medida === 'qtd' ? 'quantidade máxima'
+    : ind.medida === 'din' ? (ind.sentido === 'maior' ? 'R$ mínimo por mês' : 'R$ máximo por mês') : 'horas máximas';
+  const html = `<div style="font-size:12px;color:var(--text-3);margin-bottom:10px">Deixe em branco para não ter meta. Tempos em horas de dias úteis (24 h = 1 dia útil; 48 h = 2 dias). Valores em R$ são por mês; a meta de gasto é a mesma que aparece no Financeiro.</div>
     <div class="pb-tabela-wrap pb-metas-form"><table class="pb-tabela"><thead><tr><th>Indicador</th>${M.filiais.map(f => `<th class="num">${escHtml(f.nome)}</th>`).join('')}</tr></thead>
     <tbody>${inds.map(ind => `<tr><td><div style="font-weight:700">${escHtml(ind.titulo)}</div><div style="font-size:10px;color:var(--text-3)">${rotulo(ind)}</div></td>${M.filiais.map(f => `<td class="num">
-      <input type="number" class="form-input pb-meta-in" data-slug="${escHtml(f.slug)}" data-chave="${ind.chave}" min="0" ${ind.medida === 'pct' ? 'max="100" step="0.1"' : ind.medida === 'qtd' ? 'step="1"' : 'step="0.5"'}
-        value="${f.metas[ind.chave] ?? ''}" placeholder="—"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${ind.financeiro && !f.ve_financeiro ? '<span style="font-size:10px;color:var(--text-3)" title="Precisa da permissão Painel financeiro desta filial">sem acesso</span>'
+        : `<input type="number" class="form-input pb-meta-in" data-slug="${escHtml(f.slug)}" data-chave="${ind.chave}" min="0" ${ind.medida === 'pct' ? 'max="100" step="0.1"' : ind.medida === 'qtd' ? 'step="1"' : ind.medida === 'din' ? 'step="100"' : 'step="0.5"'}
+        value="${f.metas[ind.chave] ?? ''}" placeholder="—">`}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
       <button class="btn btn-ghost" onclick="pbFecharGaveta()">Cancelar</button>
       <button class="btn btn-primary" id="pbMetasSalvar" onclick="pbMetasSalvar(this)"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Salvar metas</button>
@@ -35424,7 +35431,7 @@ function finRenderResumo() {
       ${finKpi('Compras — a receber (estimado)', finR$(aReceber), 'ainda sem NF: preço do cadastro na abertura da SC', 'var(--yellow)', 'compras_receber')}
       ${finKpi('Meta mensal', a.meta ? finR$(a.meta) : '—', a.meta
         ? `<div style="height:6px;background:var(--bg);border-radius:4px;margin:6px 0 4px;overflow:hidden"><div style="height:100%;width:${Math.min(pctMeta, 100)}%;background:${pctMeta > 100 ? 'var(--red)' : 'var(--green)'}"></div></div>${pctMeta.toFixed(0)}% da meta`
-        : 'defina em Configurações', '', 'meta')}
+        : 'defina no Painel Brasil → Metas', '', 'meta')}
     </div>
     <div class="fin-kpis">
       ${finKpi('Real × estimado', finR$(c.economia), c.economia >= 0 ? 'pagou menos que o estimado no que já chegou' : 'pagou mais que o estimado no que já chegou', c.economia >= 0 ? 'var(--green)' : 'var(--red)', 'real_estimado')}
@@ -35575,7 +35582,7 @@ const FIN_DETALHES = {
           ${finKpi('Laudos', finR$(a.gasto.laudos), `remessas ${finR$(a.recuperacao.custo_laudos_remessas ?? a.gasto.laudos)}${a.recuperacao.custo_laudos_avulso ? ` + à mão ${finR$(a.recuperacao.custo_laudos_avulso)}` : ''}`)}
           ${finKpi('Outros lançados à mão', finR$(outros), 'compra direta, manutenção e outros')}
           ${finKpi('Meta', a.meta ? finR$(a.meta) : meta.soma ? finR$(meta.soma) : '—', a.meta ? `<span style="${corMeta(pct)}">${pct.toFixed(0)}% usada</span> · ${a.gasto.total > a.meta ? 'passou ' + finR$(a.gasto.total - a.meta) : 'sobram ' + finR$(a.meta - a.gasto.total)}`
-            : meta.soma ? `só de ${meta.com.join(', ')} · sem meta: ${meta.sem.join(', ')}` : 'defina em Configurações')}
+            : meta.soma ? `só de ${meta.com.join(', ')} · sem meta: ${meta.sem.join(', ')}` : 'defina no Painel Brasil → Metas')}
         </div>
         ${finPorFilial(pf, [{ t: 'Compras', d: 1 }, { t: 'Laudos', d: 1 }, { t: 'Outros', d: 1 }, { t: 'Gasto', d: 1 }, { t: 'Meta', d: 1 }, { t: '% da meta', d: 1 }],
           f => { const p = f.meta ? f.gasto / f.meta * 100 : null;
@@ -36219,8 +36226,9 @@ async function finRenderConfig() {
         ${c.categorias.map(k => `<div><label class="form-label">${escHtml(k.categoria)} (%)</label>
           <input type="number" min="0" max="100" class="form-input fin-cfg-cat" data-cat="${escHtml(k.categoria)}" value="${k.personalizado ? k.fator : ''}" placeholder="padrão" ${ro}></div>`).join('')}
       </div>`) +
-    finCard('Meta mensal de gasto', 'Comparada com o gasto do mês (compras + laudos) no resumo',
-      `<input id="finCfgMeta" type="number" min="0" step="100" class="form-input" style="width:220px" value="${c.meta ?? ''}" placeholder="sem meta" ${ro}>`) +
+    finCard('Meta mensal de gasto', 'Comparada com o gasto do mês (compras + laudos) no resumo. Cadastrada no Painel Brasil → Metas.',
+      `<div style="font-size:15px;font-weight:700">${c.meta != null && c.meta !== '' ? finR$(c.meta) : 'sem meta'}</div>
+       <div style="font-size:11px;color:var(--text-3);margin-top:4px">Para mudar: Painel Brasil → aba Metas → Editar metas (Gasto do mês).</div>`) +
     (c.pode_editar
       ? '<div style="display:flex;justify-content:flex-end"><button class="btn btn-primary" onclick="finSalvarConfig()"><svg class=ic aria-hidden=true><use href=#i-save></use></svg> Salvar configurações</button></div>'
       : '<div style="font-size:12px;color:var(--text-3)">Só administrador altera estes valores.</div>');
@@ -36229,7 +36237,7 @@ async function finRenderConfig() {
 async function finSalvarConfig() {
   const fatores = {};
   document.querySelectorAll('.fin-cfg-cat').forEach(el => { if (el.value !== '') fatores[el.dataset.cat] = el.value; });
-  const corpo = { padrao: document.getElementById('finCfgPadrao').value, fatores, meta: document.getElementById('finCfgMeta').value };
+  const corpo = { padrao: document.getElementById('finCfgPadrao').value, fatores };   // a meta é do Painel Brasil (30/11/2026)
   const res = await api('/financeiro/config', { method: 'PUT', body: JSON.stringify(corpo) });
   if (!res?.ok) { toast(res?.erro || 'Erro ao salvar', 'error', 7000); return; }
   toast('Configurações salvas — valem para as próximas recuperações e perdas', 'success', 6000);
