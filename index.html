@@ -4044,13 +4044,14 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
           </div>
           <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
             <div id="ivenCorBloqueio" class="hidden" style="font-size:12px;color:var(--yellow);border:1px solid var(--yellow);border-radius:var(--radius-md);padding:8px 10px"></div>
+            <div id="ivenCorTrat"></div>
             <div class="eq-abas" style="margin-bottom:0">
               <button class="eq-aba" id="ivenCorAbaQtd" onclick="ivenCorAba('QTD')"><svg class=ic aria-hidden=true><use href=#i-package></use></svg> Sem serial (quantidade) <span id="ivenCorNQtd"></span></button>
               <button class="eq-aba" id="ivenCorAbaSer" onclick="ivenCorAba('SER')"><svg class=ic aria-hidden=true><use href=#i-scan-barcode></use></svg> Com serial <span id="ivenCorNSer"></span></button>
             </div>
 
             <div id="ivenCorQtd" style="display:flex;flex-direction:column;gap:8px">
-              <div style="font-size:12px;color:var(--text-2);line-height:1.5">
+              <div id="ivenCorTxtQtd" style="font-size:12px;color:var(--text-2);line-height:1.5">
                 O saldo anda a diferença que a contagem achou (contado − saldo do sistema na hora da contagem). O que entrou ou saiu depois da contagem continua valendo.
                 Fica um lançamento "Ajuste de inventário" em Entrada/Saída.
               </div>
@@ -4067,7 +4068,7 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
             </div>
 
             <div id="ivenCorSer" class="hidden" style="display:flex;flex-direction:column;gap:8px">
-              <div style="font-size:12px;color:var(--text-2);line-height:1.5">
+              <div id="ivenCorTxtSer" style="font-size:12px;color:var(--text-2);line-height:1.5">
                 Cada serial que faltou ou sobrou, com onde o sistema diz que ele está agora. Escolha o que fazer com cada um: o saldo acompanha os seriais.
                 Instalado e na sucata ficam bloqueados por enquanto.
               </div>
@@ -4107,7 +4108,7 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
               </div>
             </div>
 
-            <div>
+            <div id="ivenCorMotivoBox">
               <label class="form-label">Motivo da correção *</label>
               <textarea class="form-input" id="ivenCorMotivo" rows="2" placeholder="Ex.: recontagem confirmou; medidores não localizados no estoque"></textarea>
             </div>
@@ -20476,6 +20477,8 @@ function renderDetalheInventario() {
         ? `<span style="color:var(--text-3);font-weight:600;font-size:11px">justificada</span>`
         : it.tratativa_status === 'TRATADA'
         ? `<span style="color:var(--green);font-weight:700;font-size:11px">SIM · tratada</span>`
+        : it.tratativa_status === 'SUBSTITUIDA'
+        ? `<span style="color:var(--text-3);font-weight:700;font-size:11px" title="Um inventário mais novo deste armazém passou a valer">SIM · substituída</span>`
         : it.travado
         ? `<span style="color:var(--red);font-weight:700;font-size:11px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> SIM · travado</span><div style="font-size:10px">${invTratPrazo(it)}</div>`
         : `<span style="color:var(--red);font-weight:700;font-size:11px">SIM${it.corrigido ? ' ✓ corrigido' : ''}</span>`;
@@ -20553,20 +20556,34 @@ function invTratPrazo(it) {
   const h = Math.ceil(ms / 3600e3);
   return `<span style="color:var(--text-2)">faltam ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h`}</span>`;
 }
+// Material do cliente (30/11/2026): a mesma janela, lendo do inventário do cliente (_ivenCor.tratativa)
+let _invTratCli = false;
+function invTratItem() {
+  if (!_invTratCli) return (_invDetalheAberto?.itens || []).find(i => i.id === _invTrat);
+  const m = (_ivenCor?.tratativa || []).find(i => i.id === _invTrat);
+  if (!m) return null;
+  return { id: m.id, nome_item: m.descricao, saldo_na_contagem: m.referencia, saldo_contado: m.contado, diferenca_restante: m.diferenca_restante,
+    travado: m.travado || (m.possui_serie && ['PENDENTE', 'EM_TRATATIVA'].includes(m.status)), possui_serie: m.possui_serie, seriais_pendentes: m.seriais_pendentes,
+    tratativa_status: m.status, tratativa_justificativa: m.justificativa, justificado_por: m.justificado_por, justificado_em: m.justificado_em,
+    tratativa_prazo: m.prazo, tratativas: m.linhas || [] };
+}
+const invTratBase = () => _invTratCli ? `/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}` : `/inventario/${_invDetalheAberto.id}`;
+function abrirTratativaCli(itemId) { _invTratCli = true; _invTrat = itemId; renderTratativaInv(); document.getElementById('modalInvTratativa').classList.remove('hidden'); }
 function abrirTratativaInv(itemId) {
+  _invTratCli = false;
   _invTrat = itemId;
   renderTratativaInv();
   document.getElementById('modalInvTratativa').classList.remove('hidden');
 }
 function fecharTratativaInv() { document.getElementById('modalInvTratativa').classList.add('hidden'); _invTrat = null; }
 function renderTratativaInv() {
-  const it = (_invDetalheAberto?.itens || []).find(i => i.id === _invTrat);
+  const it = invTratItem();
   if (!it) { fecharTratativaInv(); return; }
   const ref = Number(it.saldo_na_contagem ?? it.saldo_gca ?? 0), cont = Number(it.saldo_contado ?? 0);
   const resto = Number(it.diferenca_restante ?? 0);
   const justificado = !!it.tratativa_justificativa;
-  const podeLancar = it.travado && justificado && resto !== 0;
-  document.getElementById('invTratInfo').innerHTML = `${escHtml(it.nome_item || '')} · ${escHtml(_invDetalheAberto.inventario.nome_armazem || '')} · ${invTratPrazo(it)}`;
+  const podeLancar = it.travado && justificado && resto !== 0 && !it.possui_serie;
+  document.getElementById('invTratInfo').innerHTML = `${escHtml(it.nome_item || '')} · ${escHtml(_invTratCli ? 'Material do cliente' : (_invDetalheAberto.inventario.nome_armazem || ''))} · ${invTratPrazo(it)}`;
   const linhas = it.tratativas || [];
   const tipos = resto < 0 ? ['SAIDA_NAO_LANCADA', 'PERDA'] : ['ENTRADA_NAO_LANCADA', 'SOBRA'];
   // Liberação aberta ainda não usada já "reserva" parte da diferença
@@ -20580,7 +20597,9 @@ function renderTratativaInv() {
       <div class="ea-resumo-card"><b style="color:${resto ? 'var(--red)' : 'var(--green)'}">${resto ? invNum(Math.abs(resto)) : '0'}</b><span>${resto < 0 ? 'falta explicar (faltou)' : resto > 0 ? 'falta explicar (sobrou)' : 'saldo bate'}</span></div>
     </div>
     <div style="font-size:11px;color:var(--text-3);line-height:1.5"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg>
-      ${it.travado ? 'Este item está travado neste armazém (nenhuma entrada, saída ou transferência) até o saldo bater com a contagem.' : 'Tratativa concluída: o item foi destravado.'}</div>
+      ${!it.travado ? 'Tratativa concluída: o item foi destravado.' : it.possui_serie ? 'Os seriais divergentes deste material estão travados até a tratativa de cada um. Os outros seriais do modelo saem normalmente.'
+        : _invTratCli ? 'Este material está travado na filial (nenhuma entrada, saída ou atendimento) até o saldo bater com a contagem.'
+        : 'Este item está travado neste armazém (nenhuma entrada, saída ou transferência) até o saldo bater com a contagem.'}</div>
 
     <div>
       <div style="font-size:12px;font-weight:700;color:var(--text-1);margin-bottom:6px">1. Justificativa — o que aconteceu?</div>
@@ -20606,7 +20625,9 @@ function renderTratativaInv() {
           </div>
           ${l.status === 'ABERTA' ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="cancelarLinhaTratativaInv('${escJs(l.id)}')">Cancelar</button>` : ''}
         </div>`).join('')}</div>` : ''}
-      ${!it.travado ? '' : !justificado ? '<div style="font-size:12px;color:var(--text-3)">Escreva e salve a justificativa primeiro; a correção vem depois.</div>' : resto === 0 ? '' : `
+      ${!it.travado ? '' : !justificado ? '<div style="font-size:12px;color:var(--text-3)">Escreva e salve a justificativa primeiro; a correção vem depois.</div>'
+        : it.possui_serie ? `<div style="font-size:12px;color:var(--text-2)">Material com serial: a tratativa é serial por serial, na aba <b>Com serial</b> da correção (${Number(it.seriais_pendentes) || 0} pendente(s)). O serial que faltou e foi entregue sem lançar tem o botão <b>Saída não lançada</b>.</div>`
+        : resto === 0 ? '' : `
       <div style="display:grid;grid-template-columns:1fr 110px;gap:8px">
         <select id="invTratTipo" class="form-input" onchange="invTratTrocarTipo()">${tipos.map(x => `<option value="${x}">${INV_TRAT_ROT[x]}</option>`).join('')}</select>
         <input id="invTratQtd" type="number" class="form-input" min="0" step="any" value="${sugerido || ''}" placeholder="Qtd.">
@@ -20638,7 +20659,7 @@ function invTratTrocarTipo() {
 async function salvarJustificativaInv() {
   const texto = document.getElementById('invTratJust').value.trim();
   if (texto.length < 15) { toast('Explique o que aconteceu (mínimo 15 letras)', 'warn'); return; }
-  const res = await api(`/inventario/${_invDetalheAberto.id}/itens/${_invTrat}/justificar`, { method: 'POST', body: JSON.stringify({ justificativa: texto }) });
+  const res = await api(`${invTratBase()}/itens/${_invTrat}/justificar`, { method: 'POST', body: JSON.stringify({ justificativa: texto }) });
   if (!res?.ok) { toast(res?.erro || 'Erro ao salvar', 'error'); return; }
   toast('Justificativa salva', 'success');
   await invTratRecarregar();
@@ -20650,7 +20671,7 @@ async function lancarTratativaInv() {
   const observacao = document.getElementById('invTratObs').value.trim();
   if (!(quantidade > 0)) { toast('Informe a quantidade', 'warn'); return; }
   if ((tipo === 'PERDA' || tipo === 'SOBRA') && !confirm(`${INV_TRAT_ROT[tipo]}: ${invNum(quantidade)}.\n\nIsso ${tipo === 'PERDA' ? 'tira do' : 'coloca no'} estoque agora. Confirma?`)) return;
-  const res = await api(`/inventario/${_invDetalheAberto.id}/itens/${_invTrat}/tratativa`, { method: 'POST', body: JSON.stringify({ tipo, quantidade, lancamento, observacao }) });
+  const res = await api(`${invTratBase()}/itens/${_invTrat}/tratativa`, { method: 'POST', body: JSON.stringify({ tipo, quantidade, lancamento, observacao }) });
   if (!res?.ok) { toast(res?.erro || 'Erro ao lançar', 'error'); return; }
   if (res.liberado) toast(res.mensagem, 'success', 9000);
   else toast(res.concluida ? 'Tratativa concluída: o item foi destravado' : 'Lançado', 'success');
@@ -20658,14 +20679,19 @@ async function lancarTratativaInv() {
 }
 async function cancelarLinhaTratativaInv(linhaId) {
   if (!confirm('Cancelar esta liberação? O que já foi lançado por ela continua valendo.')) return;
-  const res = await api(`/inventario/${_invDetalheAberto.id}/tratativas/${linhaId}/cancelar`, { method: 'POST' });
+  const res = await api(`${invTratBase()}/tratativas/${linhaId}/cancelar`, { method: 'POST' });
   if (!res?.ok) { toast(res?.erro || 'Erro ao cancelar', 'error'); return; }
   await invTratRecarregar();
 }
 async function invTratRecarregar() {
   const id = _invTrat;
-  await abrirDetalheInventario(_invDetalheAberto.id);
-  carregarInventarioHistorico?.();
+  if (_invTratCli) {
+    await abrirCorrecaoIven(_ivenCor?.aba);
+    if (_ivenDet) ivenAbrirDetalhe(_ivenDet.id);
+  } else {
+    await abrirDetalheInventario(_invDetalheAberto.id);
+    carregarInventarioHistorico?.();
+  }
   if (id) { _invTrat = id; renderTratativaInv(); }
 }
 
@@ -21212,8 +21238,44 @@ async function abrirCorrecaoIven(aba) {
   const selMat = document.getElementById('ivenCorFiltroMat');
   selMat.innerHTML = '<option value="">Todos os materiais</option>' + materiais.map(([id, d]) => `<option value="${escHtml(id)}">${escHtml(d || '—')}</option>`).join('');
   if (anterior && materiais.some(([id]) => id === anterior.filtroMat)) selMat.value = anterior.filtroMat;
+  renderTratativaCli();
   ivenCorAba(_ivenCor.aba);
+  // Inventário com tratativa: "deixar como está" não vale
+  [...document.getElementById('ivenCorAcaoLote').options].forEach(o => { if (o.value === 'MANTER') o.hidden = !!res.inventario.exige_tratativa; });
+  if (res.inventario.exige_tratativa && document.getElementById('ivenCorAcaoLote').value === 'MANTER') document.getElementById('ivenCorAcaoLote').value = 'NAO_ENCONTRADO';
   document.getElementById('modalIvenCorrecao').classList.remove('hidden');
+}
+
+// Tratativa do material do cliente (30/11/2026): um cartão por material divergente
+function renderTratativaCli() {
+  const el = document.getElementById('ivenCorTrat');
+  const lista = _ivenCor?.tratativa;
+  if (!el) return;
+  if (!lista) { el.innerHTML = ''; return; }
+  const abertas = lista.filter(m => ['PENDENTE', 'EM_TRATATIVA'].includes(m.status));
+  const prazoVencido = abertas.some(m => m.prazo && new Date(m.prazo).getTime() < Date.now());
+  el.innerHTML = `<div class="ea-banner ${abertas.length ? (prazoVencido ? 'erro' : 'aviso') : 'ok'}" style="animation:none;flex-direction:column;align-items:stretch;gap:6px">
+    <div><strong><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${abertas.length ? `${abertas.length} material(is) esperando tratativa` : 'Todas as tratativas concluídas'}</strong></div>
+    <div style="font-size:11px">Cada divergência precisa de justificativa e tratativa em até 2 dias. Sem serial: o material fica travado na filial. Com serial: só os seriais divergentes ficam travados. Instalado e sucata são só controle.</div>
+    <div style="display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto">${lista.map(m => {
+      const aberta = ['PENDENTE', 'EM_TRATATIVA'].includes(m.status);
+      const falta = m.possui_serie ? `${m.seriais_pendentes} serial(is) pendente(s)` : (m.diferenca_restante != null && m.diferenca_restante !== 0 ? `falta explicar ${invNum(Math.abs(m.diferenca_restante))}` : '');
+      return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-1);background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-md);padding:6px 8px">
+        <div style="min-width:0"><b>${escHtml(m.descricao || '')}</b> <span style="color:var(--text-3)">· ${m.possui_serie ? 'com serial' : 'sem serial'}</span>
+          <div style="font-size:11px;color:var(--text-2)">${aberta ? `${m.justificativa ? 'justificado' : '<span style="color:var(--red)">sem justificativa</span>'}${falta ? ' · ' + falta : ''} · ${invTratPrazo({ tratativa_prazo: m.prazo })}`
+            : m.status === 'TRATADA' ? `<span style="color:var(--green)">tratada</span>${m.tratada_por ? ' · ' + escHtml(m.tratada_por) : ''}` : escHtml(String(m.status || '').toLowerCase())}</div></div>
+        <button class="row-action" style="${aberta ? 'color:var(--accent-text);font-weight:700' : ''}" onclick="abrirTratativaCli('${escJs(m.id)}')">${aberta ? 'Tratativa' : 'Ver'}</button>
+      </div>`; }).join('')}</div>
+  </div>`;
+}
+
+// Serial que faltou mas foi entregue sem lançar: libera só ele por 4 horas para o atendimento
+async function liberarSerialCli(serId, serial) {
+  if (!confirm(`O medidor ${serial} foi entregue a uma equipe sem lançar?\n\nLibera SÓ este serial por 4 horas, só para você. Depois faça o atendimento normal com ele.`)) return;
+  const res = await api(`/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}/seriais/${encodeURIComponent(serId)}/liberar`, { method: 'POST', body: JSON.stringify({ lancamento: 'Atendimento' }) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao liberar', 'error'); return; }
+  toast(res.mensagem, 'success', 9000);
+  await abrirCorrecaoIven('SER');
 }
 
 function fecharCorrecaoIven() {
@@ -21226,7 +21288,16 @@ function ivenCorAba(aba) {
   document.getElementById('ivenCorAbaSer').classList.toggle('ativa', aba === 'SER');
   document.getElementById('ivenCorQtd').classList.toggle('hidden', aba !== 'QTD');
   document.getElementById('ivenCorSer').classList.toggle('hidden', aba !== 'SER');
-  const nQtd = _ivenCor.quantidade.filter(q => q.situacao === 'PENDENTE' || q.situacao === 'NEGATIVO').length;
+  const exige = !!_ivenCor.inventario.exige_tratativa;
+  const nQtd = exige ? (_ivenCor.tratativa || []).filter(m => !m.possui_serie && ['PENDENTE', 'EM_TRATATIVA'].includes(m.status)).length
+    : _ivenCor.quantidade.filter(q => q.situacao === 'PENDENTE' || q.situacao === 'NEGATIVO').length;
+  // Inventário com tratativa (30/11/2026): sem serial é pela tratativa; com serial, sem "bloqueados por enquanto"
+  if (exige) {
+    document.getElementById('ivenCorTxtQtd').textContent = 'Cada material sem serial fica travado na filial até a tratativa: justificativa e, depois, saída ou entrada não lançada, perda ou sobra (botão Tratativa na linha).';
+    document.getElementById('ivenCorTxtSer').textContent = 'Cada serial que faltou ou sobrou, com onde o sistema diz que ele está agora. Os travados precisam de uma correção (o saldo acompanha). Instalado e na sucata são só controle: já ficaram resolvidos sozinhos.';
+  }
+  document.getElementById('ivenCorMotivoBox').style.display = exige && aba === 'QTD' ? 'none' : '';
+  document.getElementById('ivenCorQtdTodos').style.visibility = exige ? 'hidden' : '';
   const nSer = _ivenCor.seriais.filter(s => !s.correcao).length;
   document.getElementById('ivenCorNQtd').innerHTML = nQtd ? `<b style="color:#ef4444">(${nQtd})</b>` : '';
   document.getElementById('ivenCorNSer').innerHTML = nSer ? `<b style="color:#ef4444">(${nSer})</b>` : '';
@@ -21238,6 +21309,20 @@ function renderCorrecaoQtdIven() {
   const pode = _ivenCor.pode_corrigir;
   const sinal = (n) => `${Number(n) > 0 ? '+' : ''}${Number(n || 0).toLocaleString('pt-BR')}`;
   document.getElementById('ivenCorQtdBody').innerHTML = lista.length ? lista.map(q => {
+    const tratQ = (_ivenCor.tratativa || []).find(m => m.id === q.id);
+    if (_ivenCor.inventario.exige_tratativa) {
+      const aberta = tratQ && ['PENDENTE', 'EM_TRATATIVA'].includes(tratQ.status);
+      const sitT = !tratQ ? '—' : tratQ.status === 'TRATADA' ? '<span style="color:var(--green);font-size:11px">Tratada</span>'
+        : aberta ? `<span style="color:var(--red);font-weight:700;font-size:11px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> Travado · ${tratQ.justificativa ? 'justificado' : 'sem justificativa'}</span>` : escHtml(String(tratQ.status).toLowerCase());
+      return `<tr>
+        <td></td>
+        <td class="td-main" style="white-space:normal">${escHtml(q.descricao || '—')}${q.codigo ? `<div style="font-size:10px;color:var(--text-3)">${escHtml(q.codigo)}</div>` : ''}</td>
+        <td style="text-align:center">${q.referencia}</td><td style="text-align:center;font-weight:700">${q.contado}</td>
+        <td style="text-align:center;font-weight:700;color:${q.ajuste < 0 ? 'var(--red)' : 'var(--green)'}">${sinal(q.ajuste)}</td>
+        <td style="text-align:center">${q.saldo_atual}</td>
+        <td>${sitT} ${tratQ ? `<button class="row-action" onclick="abrirTratativaCli('${escJs(q.id)}')">${aberta ? 'Tratativa' : 'Ver'}</button>` : ''}</td>
+      </tr>`;
+    }
     const pend = q.situacao === 'PENDENTE';
     const situacao = q.situacao === 'CORRIGIDO'
       ? `<span style="color:var(--green);font-size:11px"><svg class=ic aria-hidden=true><use href=#i-circle-check></use></svg> Corrigido (${sinal(q.correcao_ajuste ?? q.ajuste)})${q.corrigido_por ? ' · ' + escHtml(q.corrigido_por) : ''}${q.corrigido_em ? ' · ' + formatarData(String(q.corrigido_em).slice(0, 10)) : ''}</span>`
@@ -21301,14 +21386,16 @@ function renderCorrecaoSeriaisIven() {
         ${s.encontrado_em ? `<div style="font-size:10px;color:var(--green)">Encontrado depois${s.encontrado_por ? ' · ' + escHtml(s.encontrado_por) : ''}</div>` : ''}
         ${s.pode_encontrar ? `<div><button class="row-action" style="margin-top:3px" data-perm-btn="inventario_ajustar_divergencia" onclick="encontreiIven('${escJs(s.id)}','${escJs(s.numero_serie)}')"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Encontrei</button></div>` : ''}`;
     } else if (!(s.acoes || []).length) {
-      acao = `<span style="color:var(--yellow);font-size:11px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${escHtml(s.bloqueio || 'Sem correção possível por aqui')}</span>`;
+      acao = `<span style="color:var(--yellow);font-size:11px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${escHtml(s.bloqueio || s.aviso || 'Sem correção possível por aqui')}</span>`;
     } else {
       const atual = _ivenCor.escolha[s.id] || '';
       acao = `<select class="form-input" style="font-size:11px;padding:4px 6px" ${pode ? '' : 'disabled'} onchange="ivenCorEscolher('${escJs(s.id)}', this.value)">
           <option value="">Escolha...</option>
           ${s.acoes.map(a => `<option value="${a}" ${atual === a ? 'selected' : ''}>${escHtml(ivenRotuloAcao(a, s.situacao))}</option>`).join('')}
-        </select>${s.aviso ? `<div style="font-size:10px;color:var(--text-3);margin-top:2px">${escHtml(s.aviso)}</div>` : ''}`;
+        </select>${s.aviso ? `<div style="font-size:10px;color:var(--text-3);margin-top:2px">${escHtml(s.aviso)}</div>` : ''}
+        ${s.pode_liberar && pode ? `<div><button class="row-action" style="margin-top:3px" data-perm-btn="inventario_ajustar_divergencia" onclick="liberarSerialCli('${escJs(s.id)}','${escJs(s.numero_serie)}')">Saída não lançada</button></div>` : ''}`;
     }
+    if (s.travado) acao = `<div style="font-size:10px;color:var(--red);font-weight:700;margin-bottom:2px"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> travado</div>` + acao;
     const marcavel = !s.correcao && (s.acoes || []).length && pode;
     return `<tr>
       <td><input type="checkbox" ${_ivenCor.marcSer.has(s.id) ? 'checked' : ''} ${marcavel ? '' : 'disabled'} onchange="ivenCorMarcarUmSer('${escJs(s.id)}', this.checked)"></td>
@@ -21383,6 +21470,8 @@ function ivenCorAtualizarBotao() {
   }
   btn.innerHTML = `<svg class=ic aria-hidden=true><use href=#i-check></use></svg> ${texto}`;
   btn.disabled = !pode || !n;
+  btn.style.display = _ivenCor.inventario.exige_tratativa && _ivenCor.aba === 'QTD' ? 'none' : '';
+  if (_ivenCor.inventario.exige_tratativa && _ivenCor.aba === 'QTD') resumo = 'Sem serial: cada material é resolvido pela tratativa (botão Tratativa na linha).';
   document.getElementById('ivenCorResumo').textContent = resumo;
 }
 
@@ -41191,6 +41280,10 @@ function notifAbrir(n) {
     if (!temPermissao('descontos')) return;
     showView('descontos', document.querySelector('.nav-item[data-view="descontos"]'));
     if (n.ref_id) descDetalhes(n.ref_id);
+  } else if ((n.tipo === 'INVENTARIO_DIVERGENCIA' || n.tipo === 'INVENTARIO_TRATATIVA_ATRASADA') && String(n.ref_tipo || '').startsWith('inventario_enel')) {
+    if (!temPermissao('enel_inventario') && !temPermissao('ver_enel')) return;
+    showView('enel-inventario');
+    if (n.ref_tipo === 'inventario_enel' && n.ref_id) ivenAbrirDetalhe(n.ref_id);
   } else if (n.tipo === 'INVENTARIO_DIVERGENCIA' || n.tipo === 'INVENTARIO_TRATATIVA_ATRASADA') {
     if (!temPermissao('inventario_ver_historico')) return;
     showView('inventario', document.querySelector('.nav-item[data-view="inventario"]'));
