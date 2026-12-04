@@ -3787,6 +3787,13 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
       <!-- ── PROTHEUS ── -->
       <div class="view h-teal" id="view-protheus">
 
+        <!-- Abas (04/12/2026): lançamentos de hoje + conferência de saldo com a planilha do Protheus -->
+        <div class="eq-abas" style="margin-bottom:14px">
+          <button class="eq-aba ativa" id="prAbaLanc" onclick="prAba('LANC')"><svg class=ic aria-hidden=true><use href=#i-folder-kanban></use></svg> Lançamentos</button>
+          <button class="eq-aba" id="prAbaConf" onclick="prAba('CONF')"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Conferência de saldo</button>
+        </div>
+        <div id="prAreaLanc">
+
         <!-- KPIs -->
         <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:16px">
           <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Pendentes</span></div><div class="kpi-value" id="prKpiPend" style="color:#f59e0b">—</div><div class="kpi-delta warn">não lançados</div></div>
@@ -3837,6 +3844,38 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
             <tbody id="prBody"><tr class="loading-row"><td colspan="8"><div class="spinner"></div></td></tr></tbody>
           </table>
           <div id="prPaginacao"></div>
+        </div>
+        </div>
+
+        <!-- Conferência de saldo GCA × Protheus (04/12/2026) -->
+        <div id="prAreaConf" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;gap:10px">
+              <div>
+                <div class="card-title">Conferência de saldo com o Protheus</div>
+                <div class="card-sub">Suba a planilha MATR240 (Saldos em Estoque) do jeito que ela vem. O GCA soma todos os armazéns da filial e compara item a item com o armazém do Protheus.</div>
+              </div>
+            </div>
+            <div style="padding:0 18px 16px;display:flex;flex-direction:column;gap:10px">
+              <div id="pcConfigTxt" style="font-size:12px;color:var(--text-2)"></div>
+              <div id="pcConfigForm" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+                <label style="font-size:11px;color:var(--text-3)">Filial no Protheus<input id="pcCfgFilial" class="form-input" style="width:130px" placeholder="01050006" inputmode="numeric"></label>
+                <label style="font-size:11px;color:var(--text-3)">Armazém no Protheus<input id="pcCfgArmazem" class="form-input" style="width:130px" placeholder="010001" inputmode="numeric"></label>
+                <label style="font-size:11px;color:var(--text-3)" title="Data em que o Protheus foi igualado ao GCA: os lançamentos pendentes contam a partir dela">Pendentes a partir de<input id="pcCfgCorte" type="date" class="form-input" style="width:160px"></label>
+                <button class="btn btn-primary" data-perm-btn="protheus" onclick="pcSalvarConfig()">Salvar</button>
+                <button class="btn btn-ghost" onclick="pcMostrarConfig(false)">Cancelar</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input type="file" id="pcArquivo" accept=".xlsx,.xls" class="form-input" style="max-width:360px">
+                <button class="btn btn-primary" id="pcBtnEnviar" data-perm-btn="protheus" onclick="pcEnviar()"><svg class=ic aria-hidden=true><use href=#i-upload></use></svg> Conferir</button>
+              </div>
+            </div>
+          </div>
+          <div id="pcResultado"></div>
+          <div class="card">
+            <div class="card-header"><div><div class="card-title">Conferências anteriores</div><div class="card-sub">Cada envio fica guardado para comparar se as diferenças estão diminuindo</div></div></div>
+            <div id="pcHistorico" style="padding:0 18px 16px"></div>
+          </div>
         </div>
       </div>
       <!-- ══════════════════════════════════════════════ -->
@@ -28482,6 +28521,185 @@ async function excluirSC(id, numero) {
 let _prData = [];
 let _prPagina = 1; const _prPorPag = 50;
 let _prSelecionados = new Set();
+
+// ── Conferência de saldo GCA × Protheus (04/12/2026) ──
+// A planilha MATR240 sobe crua; o servidor (routes/protheus.js) lê, confere a filial e compara
+// o saldo de cada código com a soma dos armazéns da filial no GCA.
+let _pc = { conf: null, cfg: null, filtro: 'PROBLEMAS', busca: '' };
+const PC_SIT = {
+  SEM_EXPLICACAO: ['Sem explicação', 'vermelho', 'circle-x'],
+  EXPLICADA: ['Explicada (pendente de lançar)', 'ambar', 'clock-3'],
+  SO_PROTHEUS: ['Só no Protheus', 'azul', 'info'],
+  SO_GCA: ['Só no GCA', 'violeta', 'info'],
+  NAO_CONTROLADO: ['Não controlado no GCA', 'cinza', 'ban'],
+};
+function prAba(aba) {
+  document.getElementById('prAbaLanc').classList.toggle('ativa', aba === 'LANC');
+  document.getElementById('prAbaConf').classList.toggle('ativa', aba === 'CONF');
+  document.getElementById('prAreaLanc').classList.toggle('hidden', aba !== 'LANC');
+  document.getElementById('prAreaConf').classList.toggle('hidden', aba !== 'CONF');
+  if (aba === 'CONF') pcAbrir();
+}
+async function pcAbrir() {
+  const [cfg, hist] = await Promise.all([api('/protheus/config'), api('/protheus/conferencias')]);
+  if (cfg?.ok) { _pc.cfg = cfg; pcRenderConfig(); }
+  pcRenderHistorico(hist?.ok ? hist.data : []);
+  if (!_pc.conf && hist?.ok && hist.data.length) pcAbrirConferencia(hist.data[0].id);
+}
+function pcRenderConfig() {
+  const c = _pc.cfg || {};
+  const ok = c.filial && c.armazem;
+  document.getElementById('pcConfigTxt').innerHTML = ok
+    ? `Esta filial no Protheus: filial <b>${escHtml(c.filial)}</b> · armazém <b>${escHtml(c.armazem)}</b> · pendentes considerados ${c.corte ? `a partir de <b>${formatarData(c.corte)}</b>` : '<b>desde sempre</b> <span style="color:var(--yellow)">(defina a data em que o Protheus foi igualado ao GCA)</span>'} · <a href="#" onclick="event.preventDefault();pcMostrarConfig(true)">alterar</a>`
+    : `<span style="color:var(--yellow)"><svg class=ic aria-hidden=true><use href=#i-triangle-alert></use></svg> Configure o código da filial e do armazém desta filial no Protheus antes da primeira conferência.</span> <a href="#" onclick="event.preventDefault();pcMostrarConfig(true)">configurar</a>`;
+  if (!ok) pcMostrarConfig(true);
+}
+function pcMostrarConfig(mostrar) {
+  const c = _pc.cfg || {};
+  document.getElementById('pcCfgFilial').value = c.filial || '';
+  document.getElementById('pcCfgArmazem').value = c.armazem || '';
+  document.getElementById('pcCfgCorte').value = c.corte || '';
+  document.getElementById('pcConfigForm').classList.toggle('hidden', !mostrar);
+}
+async function pcSalvarConfig() {
+  const corpo = { filial: document.getElementById('pcCfgFilial').value.trim(), armazem: document.getElementById('pcCfgArmazem').value.trim(), corte: document.getElementById('pcCfgCorte').value };
+  const res = await api('/protheus/config', { method: 'PUT', body: JSON.stringify(corpo) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao salvar', 'error'); return; }
+  toast('Configuração salva', 'success');
+  _pc.cfg = { ..._pc.cfg, ...corpo };
+  pcMostrarConfig(false);
+  pcRenderConfig();
+}
+async function pcEnviar() {
+  const arq = document.getElementById('pcArquivo').files[0];
+  if (!arq) { toast('Escolha a planilha exportada do Protheus', 'warn'); return; }
+  const btn = document.getElementById('pcBtnEnviar');
+  btn.disabled = true;
+  const fd = new FormData(); fd.append('arquivo', arq);
+  let res;
+  try {
+    const r = await fetch(`${API}/protheus/conferencia`, { method: 'POST', headers: { Authorization: `Bearer ${GCA.token}` }, body: fd });
+    res = await r.json();
+  } catch (e) { res = { ok: false, erro: 'Falha ao enviar a planilha' }; }
+  btn.disabled = false;
+  if (!res?.ok) { toast(res?.erro || 'Erro na conferência', 'error', 9000); if (res?.codigo === 'SEM_CONFIG') pcMostrarConfig(true); return; }
+  document.getElementById('pcArquivo').value = '';
+  _pc.conf = res.conferencia; _pc.filtro = 'PROBLEMAS'; _pc.busca = '';
+  pcRenderResultado();
+  const hist = await api('/protheus/conferencias');
+  pcRenderHistorico(hist?.ok ? hist.data : []);
+  toast('Conferência feita', 'success');
+}
+async function pcAbrirConferencia(id) {
+  const res = await api(`/protheus/conferencias/${encodeURIComponent(id)}`);
+  if (!res?.ok) { toast(res?.erro || 'Erro ao abrir', 'error'); return; }
+  _pc.conf = res.conferencia; _pc.filtro = 'PROBLEMAS'; _pc.busca = '';
+  pcRenderResultado();
+}
+function pcRenderHistorico(lista) {
+  const el = document.getElementById('pcHistorico');
+  el.innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Por</th><th>Arquivo</th><th style="text-align:center">Conferidos</th><th style="text-align:center">Batem</th>
+    <th style="text-align:center">Sem explicação</th><th style="text-align:center">Explicadas</th><th style="text-align:right">R$ sem explicação</th><th></th></tr></thead><tbody>
+    ${lista.map(h => { const x = h.totais || {}; return `<tr><td style="font-size:11px">${formatarDataHora(h.criado_em)}</td><td style="font-size:11px">${escHtml(h.criado_por || '')}</td>
+      <td style="font-size:11px;color:var(--text-3)">${escHtml(h.arquivo_nome || '')}</td><td style="text-align:center">${x.conferidos ?? '—'}</td><td style="text-align:center;color:var(--green)">${x.ok ?? '—'}</td>
+      <td style="text-align:center;color:var(--red);font-weight:700">${x.sem_explicacao ?? '—'}</td><td style="text-align:center">${x.explicada ?? '—'}</td>
+      <td style="text-align:right">${finR$(x.valor_sem_explicacao || 0)}</td><td><button class="row-action" onclick="pcAbrirConferencia('${escJs(h.id)}')">Abrir</button></td></tr>`; }).join('')}
+    </tbody></table>` : '<div style="font-size:12px;color:var(--text-3);padding:8px 0">Nenhuma conferência ainda.</div>';
+}
+function pcLinhasFiltradas() {
+  const busca = _pc.busca.trim().toUpperCase();
+  return (_pc.conf?.linhas || []).filter(l => {
+    if (_pc.filtro === 'PROBLEMAS' && !['SEM_EXPLICACAO', 'SO_GCA', 'SO_PROTHEUS'].includes(l.situacao)) return false;
+    if (_pc.filtro === 'NEGATIVOS' && !l.negativo) return false;
+    if (!['PROBLEMAS', 'TODOS', 'NEGATIVOS'].includes(_pc.filtro) && l.situacao !== _pc.filtro) return false;
+    if (busca && !(`${l.codigo} ${l.descricao}`.toUpperCase().includes(busca))) return false;
+    return true;
+  });
+}
+function pcRenderResultado() {
+  const el = document.getElementById('pcResultado');
+  const c = _pc.conf;
+  if (!c) { el.innerHTML = ''; return; }
+  const x = c.totais || {};
+  const kpi = (rot, val, sub, cor, filtro) => `<div class="kpi-card" style="cursor:${filtro ? 'pointer' : 'default'}" ${filtro ? `onclick="_pc.filtro='${filtro}';pcRenderResultado()"` : ''}>
+    <div class="kpi-top"><span class="kpi-label">${rot}</span></div><div class="kpi-value" style="${cor ? `color:${cor}` : ''}">${val}</div><div class="kpi-delta">${sub}</div></div>`;
+  el.innerHTML = `<div class="card">
+    <div class="card-header" style="flex-wrap:wrap;gap:8px">
+      <div><div class="card-title">Resultado · ${formatarDataHora(c.criado_em)}</div>
+        <div class="card-sub">${escHtml(c.arquivo_nome || '')} · ${x.linhas_planilha ?? '—'} linhas na planilha · ${x.ignorados_tipo ?? 0} de tipo AI/SV ignoradas · ${x.pendentes_considerados ?? 0} lançamento(s) pendente(s) considerado(s)${c.corte ? ` desde ${formatarData(String(c.corte).slice(0, 10))}` : ''} · por ${escHtml(c.criado_por || '')}</div></div>
+      <div class="card-actions"><button class="btn btn-ghost" onclick="pcExcel()"><svg class=ic aria-hidden=true><use href=#i-download></use></svg> Excel</button></div>
+    </div>
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);padding:0 18px;margin-bottom:12px">
+      ${kpi('Itens conferidos', x.conferidos ?? 0, `${x.ok ?? 0} batem`, '', 'TODOS')}
+      ${kpi('Sem explicação', x.sem_explicacao ?? 0, `${finR$(x.valor_sem_explicacao || 0)} de diferença`, 'var(--red)', 'SEM_EXPLICACAO')}
+      ${kpi('Explicadas', x.explicada ?? 0, 'batem quando lançar os pendentes', 'var(--yellow)', 'EXPLICADA')}
+      ${kpi('Só num dos lados', (x.so_protheus ?? 0) + (x.so_gca ?? 0), `${x.so_protheus ?? 0} só no Protheus · ${x.so_gca ?? 0} só no GCA${x.negativos ? ` · ${x.negativos} negativo(s) no Protheus` : ''}`, 'var(--accent-text)', 'PROBLEMAS')}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 18px 10px">
+      <select class="form-input" style="width:auto;font-size:12px" onchange="_pc.filtro=this.value;pcRenderResultado()">
+        ${[['PROBLEMAS', 'A resolver (sem explicação e só num lado)'], ['SEM_EXPLICACAO', 'Sem explicação'], ['EXPLICADA', 'Explicadas'], ['SO_PROTHEUS', 'Só no Protheus'], ['SO_GCA', 'Só no GCA'],
+          ['NEGATIVOS', 'Negativos no Protheus'], ['NAO_CONTROLADO', 'Não controlados no GCA'], ['TODOS', 'Todos os que não batem']].map(([v, r]) => `<option value="${v}" ${_pc.filtro === v ? 'selected' : ''}>${r}</option>`).join('')}
+      </select>
+      <input class="search-box" id="pcBusca" placeholder="Buscar código ou item..." value="${escHtml(_pc.busca)}" oninput="_pc.busca=this.value;pcRenderTabela()" style="width:220px">
+      <span id="pcConta" style="font-size:12px;color:var(--text-3)"></span>
+    </div>
+    <div style="overflow:auto;max-height:520px"><table><thead><tr>
+      <th>Código</th><th>Item</th><th style="text-align:center">Protheus</th><th style="text-align:center">GCA (filial)</th>
+      <th style="text-align:center" title="Entradas e saídas do GCA ainda não lançadas no Protheus">Pendentes</th><th style="text-align:center" title="Quanto o Protheus deveria ter, contando os pendentes">Esperado</th>
+      <th style="text-align:center">Diferença</th><th>Situação</th><th></th></tr></thead><tbody id="pcCorpo"></tbody></table></div>
+  </div>`;
+  pcRenderTabela();
+}
+function pcRenderTabela() {
+  const lista = pcLinhasFiltradas();
+  const n = (v) => Number(v || 0).toLocaleString('pt-BR');
+  const sinal = (v) => `${Number(v) > 0 ? '+' : ''}${n(v)}`;
+  document.getElementById('pcConta').textContent = `${lista.length} item(ns)`;
+  document.getElementById('pcCorpo').innerHTML = lista.length ? lista.map(l => {
+    const [txt, matiz, icone] = PC_SIT[l.situacao] || [l.situacao, 'cinza', 'info'];
+    const pend = (l.pend_entradas || l.pend_saidas) ? `${l.pend_entradas ? `<span style="color:var(--green)">+${n(l.pend_entradas)} ent.</span>` : ''}${l.pend_entradas && l.pend_saidas ? ' · ' : ''}${l.pend_saidas ? `<span style="color:var(--red)">−${n(l.pend_saidas)} saí.</span>` : ''}` : '—';
+    const dif = l.situacao === 'SEM_EXPLICACAO' ? l.diferenca_sem_pendentes : l.diferenca;
+    const acao = l.situacao === 'SO_PROTHEUS' ? `<button class="row-action" data-perm-btn="protheus" title="Não aparece mais nas próximas conferências" onclick="pcNaoControlado('${escJs(l.codigo)}','${escJs(l.descricao)}')">Não controlado</button>`
+      : l.situacao === 'NAO_CONTROLADO' ? `<button class="row-action" data-perm-btn="protheus" onclick="pcVoltarControlado('${escJs(l.codigo)}')">Voltar a conferir</button>` : '';
+    return `<tr>
+      <td style="font-family:var(--font-mono);font-size:11px">${escHtml(l.codigo || '(sem código)')}</td>
+      <td class="td-main" style="white-space:normal;min-width:200px">${escHtml(l.descricao || '—')}${l.sem_codigo ? '<div style="font-size:10px;color:var(--yellow)">Item do GCA sem código do Protheus</div>' : ''}</td>
+      <td style="text-align:center;font-weight:700;${l.negativo ? 'color:var(--red)' : ''}">${n(l.protheus)}</td>
+      <td style="text-align:center;font-weight:700">${n(l.gca)}</td>
+      <td style="text-align:center;font-size:11px">${pend}</td>
+      <td style="text-align:center">${l.esperado != null ? n(l.esperado) : '—'}</td>
+      <td style="text-align:center;font-weight:700;color:${dif ? 'var(--red)' : 'var(--text-3)'}">${sinal(dif)}</td>
+      <td>${gcaSit(txt, matiz, icone)}</td>
+      <td>${acao}</td></tr>`;
+  }).join('') : '<tr><td colspan="9" style="padding:16px;text-align:center;color:var(--text-3)">Nada nesta lista.</td></tr>';
+  aplicarPermissoesMenu();
+}
+async function pcNaoControlado(codigo, descricao) {
+  if (!confirm(`Marcar ${codigo} (${descricao}) como NÃO controlado no GCA?\n\nEle deixa de aparecer nas próximas conferências desta filial. Dá para voltar depois.`)) return;
+  const res = await api('/protheus/nao-controlados', { method: 'POST', body: JSON.stringify({ itens: [{ codigo, descricao }] }) });
+  if (!res?.ok) { toast(res?.erro || 'Erro', 'error'); return; }
+  const l = (_pc.conf.linhas || []).find(x => x.codigo === codigo);
+  if (l) { l.situacao = 'NAO_CONTROLADO'; }
+  toast('Marcado como não controlado', 'success');
+  pcRenderTabela();
+}
+async function pcVoltarControlado(codigo) {
+  const res = await api(`/protheus/nao-controlados/${encodeURIComponent(codigo)}`, { method: 'DELETE' });
+  if (!res?.ok) { toast(res?.erro || 'Erro', 'error'); return; }
+  toast('Volta a ser conferido na próxima conferência', 'success');
+}
+function pcExcel() {
+  const c = _pc.conf; if (!c) return;
+  const cab = ['Código', 'Item', 'Tipo', 'Protheus', 'GCA (soma da filial)', 'Entradas pendentes', 'Saídas pendentes', 'Esperado no Protheus', 'Diferença (Protheus − GCA)', 'Diferença sem os pendentes', 'Valor un.', 'Situação'];
+  const linhas = (c.linhas || []).map(l => [l.codigo, l.descricao, l.tipo || '', l.protheus, l.gca, l.pend_entradas || 0, l.pend_saidas || 0, l.esperado ?? '', l.diferenca ?? '', l.diferenca_sem_pendentes ?? '', l.valor_un || 0, (PC_SIT[l.situacao] || [l.situacao])[0]]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cab, ...linhas]), 'Conferência');
+  const x = c.totais || {};
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Conferência de saldo GCA × Protheus'], ['Quando', formatarDataHora(c.criado_em)], ['Por', c.criado_por || ''], ['Arquivo', c.arquivo_nome || ''],
+    ['Itens conferidos', x.conferidos], ['Batem', x.ok], ['Sem explicação', x.sem_explicacao], ['Explicadas pelos pendentes', x.explicada], ['Só no Protheus', x.so_protheus], ['Só no GCA', x.so_gca],
+    ['Negativos no Protheus', x.negativos], ['R$ sem explicação', x.valor_sem_explicacao], ['Pendentes considerados', x.pendentes_considerados]]), 'Resumo');
+  XLSX.writeFile(wb, `conferencia_protheus_${String(c.criado_em || '').slice(0, 10)}.xlsx`);
+}
 
 async function carregarProtheus(manterPagina) {
   if (!manterPagina) _prPagina = 1;
