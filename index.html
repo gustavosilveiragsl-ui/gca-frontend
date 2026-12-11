@@ -1688,6 +1688,7 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
           <button class="nav-item" data-view="transferencia" data-perm="transferencia" onclick="showView('transferencia',this)"><span class="ni-icon h-ambar"><svg class=ic aria-hidden=true><use href=#i-arrow-right-left></use></svg></span> Transferência</button>
           <button class="nav-item" data-view="estoque" data-perm="ver_estoque" onclick="showView('estoque',this)"><span class="ni-icon"><svg class=ic aria-hidden=true><use href=#i-package></use></svg></span> Consulta de Estoque</button>
           <button class="nav-item" data-view="inventario" data-perm="inventario_ver_historico" onclick="showView('inventario',this)"><span class="ni-icon"><svg class=ic aria-hidden=true><use href=#i-clipboard-check></use></svg></span> Inventário</button>
+          <button class="nav-item" data-view="pedidos-troca" data-perm="aprovar_troca_tratativa" onclick="showView('pedidos-troca',this)"><span class="ni-icon"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg></span> Pedidos de troca</button>
           <button class="nav-item" data-view="movimentacoes" data-perm="ver_movimentacoes" onclick="showView('movimentacoes',this)"><span class="ni-icon"><svg class=ic aria-hidden=true><use href=#i-arrow-down-up></use></svg></span> Movimentações</button>
         </div>
       </div>
@@ -2902,7 +2903,6 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
                   <option value="">Selecione o motivo...</option>
                   <option value="Compra/Aquisição">Compra / Aquisição</option>
                   <option value="Devolução de Colaborador">Devolução de Colaborador</option>
-                  <option value="Transferência entre Armazéns">Transferência entre Armazéns</option>
                   <option value="Doação/Recebimento">Recebimento / Doação</option>
                   <option value="Ajuste de Estoque">Ajuste de Estoque</option>
                   <option value="Garantia/Troca">Garantia / Troca</option>
@@ -3000,15 +3000,15 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
                 </div>
                 <div>
                   <label class="form-label">Motivo *</label>
-                  <select id="saiMotivo" class="form-input">
+                  <select id="saiMotivo" class="form-input" onchange="document.getElementById('saiMotivoAviso').classList.toggle('hidden', !['Perda/Extravio','Ajuste de Estoque'].includes(this.value))">
                     <option value="">Selecione...</option>
                     <option value="Entrega a Colaborador">Entrega a Colaborador</option>
-                    <option value="Transferência entre Armazéns">Transferência entre Armazéns</option>
                     <option value="Descarte">Descarte</option>
                     <option value="Perda/Extravio">Perda / Extravio</option>
                     <option value="Ajuste de Estoque">Ajuste de Estoque</option>
                     <option value="Outro">Outro</option>
                   </select>
+                  <div id="saiMotivoAviso" class="hidden" style="font-size:11px;color:var(--yellow);margin-top:4px"><svg class=ic aria-hidden=true><use href=#i-triangle-alert></use></svg> Esta saída vai para os Prejuízos a definir do Painel Brasil (empresa assume ou desconto). Explique na observação.</div>
                 </div>
               </div>
               <div>
@@ -3064,12 +3064,19 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
       <!-- ── TRANSFERÊNCIA ── -->
       <div class="view h-ambar" id="view-transferencia">
         <div class="view-toggle-log" style="margin-bottom:16px;display:inline-flex">
-          <button class="active" id="trfTabArm" onclick="trfMudarAba('armazens')"><svg class=ic aria-hidden=true><use href=#i-store></use></svg> Entre armazéns</button>
+          <button class="active" id="trfTabArm" onclick="trfMudarAba('armazens')"><svg class=ic aria-hidden=true><use href=#i-store></use></svg> Entre armazéns <span id="trfBadgeArm" class="hidden" title="Transferências esperando o seu recebimento" style="background:var(--red);color:#fff;border-radius:999px;padding:0 6px;font-size:10px;margin-left:4px">0</span></button>
           <button id="trfTabFil" onclick="trfMudarAba('filiais')"><svg class=ic aria-hidden=true><use href=#i-building-2></use></svg> Entre filiais <span id="trfBadgeFil" class="hidden" style="background:var(--red);color:#fff;border-radius:999px;padding:0 6px;font-size:10px;margin-left:4px">0</span></button>
         </div>
         <div id="trfPainelArmazens">
+          <div class="card hidden" id="traCardTransito" style="margin-bottom:16px">
+            <div class="card-header">
+              <div><div class="card-title"><svg class=ic aria-hidden=true><use href=#i-truck></use></svg> Em trânsito</div><div class="card-sub">Enviadas e ainda não recebidas · o destino confere o que chegou e recebe (ou recusa, e o material volta para a origem)</div></div>
+              <button class="btn btn-ghost" onclick="traCarregarEmTransito()">↻</button>
+            </div>
+            <div id="traEmTransito" style="padding:12px 16px"></div>
+          </div>
           <div class="card" style="margin-bottom:16px">
-            <div class="card-header"><div><div class="card-title">Nova transferência entre armazéns</div><div class="card-sub">O material sai da origem e entra no destino ao registrar · gera o PDF para acompanhar o transporte</div></div></div>
+            <div class="card-header"><div><div class="card-title">Nova transferência entre armazéns</div><div class="card-sub">O material sai da origem ao enviar e só entra no destino quando o destino receber · gera o PDF para acompanhar o transporte</div></div></div>
             <div style="padding:16px;display:flex;flex-direction:column;gap:20px">
               <div>
                 <div class="tfl-secao">1. Armazéns e responsável</div>
@@ -3130,14 +3137,14 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
 
               <div style="display:flex;gap:10px;justify-content:flex-end">
                 <button class="btn btn-ghost" onclick="traLimpar(false)">Limpar</button>
-                <button class="btn btn-primary" id="traBtnRegistrar" onclick="traRegistrar()">↔ Registrar transferência</button>
+                <button class="btn btn-primary" id="traBtnRegistrar" onclick="traRegistrar()">↔ Enviar transferência</button>
               </div>
             </div>
           </div>
 
           <div class="card">
             <div class="card-header">
-              <div><div class="card-title">Transferências entre armazéns</div><div class="card-sub">Histórico da filial · baixe o PDF de qualquer uma</div></div>
+              <div><div class="card-title">Transferências entre armazéns</div><div class="card-sub">Histórico da filial com a situação de cada uma (enviada, recebida, com falta ou recusada) · baixe o PDF de qualquer uma</div></div>
               <div style="display:flex;gap:8px;align-items:center">
                 <input type="month" id="traFiltroMes" class="form-input" style="width:150px;font-size:11px" onchange="traCarregarLista()">
                 <button class="btn btn-ghost" onclick="traCarregarLista()">↻</button>
@@ -6700,6 +6707,24 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
         </div>
       </div>
 
+      <!-- ── PEDIDOS DE TROCA DA TRATATIVA (10/12/2026): da 2ª troca de lançamento em diante, alguém com a permissão aprova ── -->
+      <div class="view" id="view-pedidos-troca">
+        <div class="card">
+          <div class="card-header">
+            <div><div class="card-title"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> Pedidos de troca da tratativa</div>
+              <div class="card-sub">Na tratativa da divergência do inventário, a 1ª troca de lançamento é livre. Da 2ª em diante, quem trata pede aqui e você aprova ou recusa. Veja as tentativas anteriores antes de decidir: trocar várias vezes pode ser tentativa de achar um caminho que libere o item.</div></div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="ptrSituacao" class="form-input" style="width:200px;font-size:12px" onchange="ptrCarregar()">
+                <option value="PENDENTE">Esperando resposta</option>
+                <option value="TODOS">Todos (histórico)</option>
+              </select>
+              <button class="btn btn-ghost" onclick="ptrCarregar()">↻</button>
+            </div>
+          </div>
+          <div id="ptrLista" style="padding:12px 16px"></div>
+        </div>
+      </div>
+
       <!-- ── TABLETS DE ASSINATURA (24/11/2026): pareados por código; só eles recebem as assinaturas da filial ── -->
       <div class="view" id="view-tablets">
         <div class="tb-grade">
@@ -9821,6 +9846,13 @@ function pbInvFiltro(sit) { PBV.situacao = sit; pbAbaInventarios(document.getEle
 // do inventário" na filial decide: desconto de alguém (gera o desconto aguardando assinatura) ou
 // a empresa assume. Fica no topo da aba Inventários, só para quem tem a permissão.
 let _pbPrej = { lista: [], atual: null, colab: null, sel: new Set(), lote: null };
+// De onde veio o prejuízo (10/12/2026): além da tratativa do inventário, a saída manual de
+// "Perda/Extravio" ou "Ajuste de Estoque" e a falta no recebimento de transferência entre armazéns.
+function pbPrejDeOnde(l) {
+  if (l.fonte === 'SAIDA_MANUAL') return { rotulo: `Saída manual: ${l.lancamento || 'perda/ajuste'}`, texto: l.observacao || '', quem: l.usuario || '' };
+  if (l.fonte === 'TRANSFERENCIA') return { rotulo: `Falta na transferência ${l.ref_numero || ''}`.trim(), texto: l.observacao || '', quem: l.usuario || '' };
+  return { rotulo: l.inventario?.ano_mes ? `inventário ${pbMesTxt(l.inventario.ano_mes)}` : 'inventário', texto: l.justificativa || '', quem: l.justificado_por || '' };
+}
 async function pbPrejCarregar() {
   const el = document.getElementById('pbPrejInv');
   if (!el) return;
@@ -9840,19 +9872,19 @@ function pbPrejRender() {
   const total = ls.reduce((t, l) => t + Number(l.valor_total || 0), 0);
   const todos = ls.length && ls.every(l => _pbPrej.sel.has(l.id));
   el.innerHTML = `<div class="pb-bloco" style="margin-bottom:14px">
-    <div class="pb-secao" style="margin-bottom:4px"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Prejuízos do inventário a definir</div>
-    <div style="font-size:11px;color:var(--text-3);margin-bottom:10px">Perdas lançadas na tratativa das divergências. Decida um por um ou marque vários: "A empresa assume" para todos, ou "Desconto único" para juntar os itens (da mesma filial) em um desconto só.</div>
+    <div class="pb-secao" style="margin-bottom:4px"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Prejuízos a definir</div>
+    <div style="font-size:11px;color:var(--text-3);margin-bottom:10px">Perdas lançadas na tratativa das divergências do inventário, saídas manuais de "Perda/Extravio" ou "Ajuste de Estoque" e o que faltou no recebimento de transferências entre armazéns. Decida um por um ou marque vários: "A empresa assume" para todos, ou "Desconto único" para juntar os itens (da mesma filial) em um desconto só.</div>
     ${!ls.length ? '<div class="pb-vazio">Nenhum prejuízo esperando decisão.</div>' : `
     <div style="font-size:12px;margin-bottom:8px"><b>${ls.length}</b> esperando decisão · <b>${finR$(total)}</b></div>
     <div class="pb-prej-barra" id="pbPrejBarra"></div>
     <div class="pb-tabela-wrap" style="max-height:420px"><table class="pb-tabela"><thead><tr>
       <th style="width:28px"><input type="checkbox" title="Marcar todos" ${todos ? 'checked' : ''} onchange="pbPrejMarcarTodos(this.checked)"></th>
-      <th>Filial</th><th>Armazém</th><th>Item</th><th class="num">Qtd.</th><th class="num">Valor</th><th>Justificativa</th><th>Lançado por</th><th>Quando</th><th></th></tr></thead><tbody>
+      <th>Filial</th><th>Armazém / origem</th><th>Item</th><th class="num">Qtd.</th><th class="num">Valor</th><th>Justificativa</th><th>Lançado por</th><th>Quando</th><th></th></tr></thead><tbody>
       ${ls.map(l => `<tr><td><input type="checkbox" ${_pbPrej.sel.has(l.id) ? 'checked' : ''} onchange="pbPrejMarcar('${escJs(l.id)}', this.checked)"></td>
-        <td>${escHtml(l.filial)}</td><td>${escHtml(l.nome_armazem || '')}${l.inventario?.ano_mes ? `<div style="font-size:10px;color:var(--text-3)">inventário ${pbMesTxt(l.inventario.ano_mes)}</div>` : ''}</td>
+        <td>${escHtml(l.filial)}</td><td>${escHtml(l.nome_armazem || '')}<div style="font-size:10px;color:${l.fonte && l.fonte !== 'INVENTARIO' ? 'var(--accent-text)' : 'var(--text-3)'};font-weight:${l.fonte && l.fonte !== 'INVENTARIO' ? 700 : 400}">${escHtml(pbPrejDeOnde(l).rotulo)}</div></td>
         <td style="white-space:normal;min-width:160px">${escHtml(l.nome_item || '')}${l.numero_serie ? `<div style="font-size:10px;color:var(--text-3)">serial ${escHtml(l.numero_serie)}</div>` : ''}</td>
         <td class="num">${pbNum(l.quantidade)}</td><td class="num">${finR$(l.valor_total || 0)}</td>
-        <td style="white-space:normal;min-width:220px;font-size:11px">${escHtml(l.justificativa || '')}${l.observacao ? `<div style="color:var(--text-3)">${escHtml(l.observacao)}</div>` : ''}</td>
+        <td style="white-space:normal;min-width:220px;font-size:11px">${l.fonte && l.fonte !== 'INVENTARIO' ? escHtml(l.observacao || '—') : `${escHtml(l.justificativa || '')}${l.observacao ? `<div style="color:var(--text-3)">${escHtml(l.observacao)}</div>` : ''}`}</td>
         <td>${escHtml(l.usuario || '')}</td><td>${pbDataHora(l.criado_em)}</td>
         <td><button class="row-action" onclick="pbPrejAbrir('${escJs(l.id)}')">Decidir</button></td></tr>`).join('')}
     </tbody></table></div>`}
@@ -9900,7 +9932,7 @@ function pbPrejAbrir(id) {
   _pbPrej.atual = l; _pbPrej.colab = null; _pbPrej.lote = null;
   pbPrejJanela(`${l.filial} · ${l.nome_armazem || ''} · ${l.nome_item} · ${pbNum(l.quantidade)} un · ${finR$(l.valor_total || 0)}`,
     `<div style="font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px">
-      <div style="font-size:11px;color:var(--text-3)">Justificativa de ${escHtml(l.justificado_por || '')}</div>${escHtml(l.justificativa || '—')}</div>`, 'DESCONTO', pbPrejMaxParc(l.valor_total));
+      <div style="font-size:11px;color:var(--text-3)">${escHtml(pbPrejDeOnde(l).rotulo)} · lançado por ${escHtml(pbPrejDeOnde(l).quem || '—')}</div>${escHtml(pbPrejDeOnde(l).texto || '—')}</div>`, 'DESCONTO', pbPrejMaxParc(l.valor_total));
 }
 function pbPrejAbrirLote(dec) {
   const sel = _pbPrej.lista.filter(l => _pbPrej.sel.has(l.id));
@@ -10249,7 +10281,7 @@ const VIEW_TITLES = {
   'consulta-colaboradores':  ['Consulta de Colaboradores','/ Ficha'],
   'consulta-ultima-retirada':['Última Retirada por Item','/ Consulta'],
   'consulta-tamanhos':['Tamanhos dos Colaboradores','/ Consulta'],
-  'consulta-dotacao':        ['Dotação por Função','/ Consulta'], dotacao:['Dotação','/ Por Função'], usuarios:['Usuários','/ Gestão'], 'logins-solicitacao':['Usuários de Solicitação','/ Cadastro'], 'avisos-portal':['Avisos do Portal','/ Portal de solicitação'], tablets:['Tablets de Assinatura','/ Pareamento'],
+  'consulta-dotacao':        ['Dotação por Função','/ Consulta'], dotacao:['Dotação','/ Por Função'], usuarios:['Usuários','/ Gestão'], 'logins-solicitacao':['Usuários de Solicitação','/ Cadastro'], 'avisos-portal':['Avisos do Portal','/ Portal de solicitação'], tablets:['Tablets de Assinatura','/ Pareamento'], 'pedidos-troca':['Pedidos de troca da tratativa','/ Inventário'],
   // Telas do menu que não tinham título (o topo mostrava o código da tela)
   'enel-atendimento':['Materiais Cliente','/ Atendimento Material'],
   'enel-sol-materiais':['Materiais Cliente','/ Solicitações ENEL'],
@@ -10370,6 +10402,7 @@ function onViewLoad(nome) {
   if (nome === 'usuarios')           { carregarUsuariosView(); renderArmazensUsuario([]); }
   if (nome === 'avisos-portal')      carregarAvisosPortal();
   if (nome === 'tablets')            carregarTablets();
+  if (nome === 'pedidos-troca')      ptrCarregar();
   if (nome === 'logins-solicitacao') { if (!_colaboradores.length) carregarColaboradoresAtendimento(); carregarLS(); carregarArmazensLS(); }
   if (nome === 'descontos')          { if (!_itens.length) carregarItensAtendimento(); if (!_colaboradores.length) carregarColaboradoresAtendimento(); carregarDescontos(); }
   if (nome === 'desligamentos')      { if (!_colaboradores.length) carregarColaboradoresAtendimento(); if (!_armazens.length) carregarArmazens(); dslCarregar(); }
@@ -14394,6 +14427,7 @@ async function finalizarConclusaoAtendimento(necessitaLogistica, destinoEntregaI
     document.getElementById('overlayProcessando').style.display = 'none';
     // Item já num pedido aberto da pessoa (16/11/2026): mensagem longa, fica mais tempo na tela
     if (res?.duplicados?.length) toast(escHtml(res.erro), 'warn', 15000);
+    else if (res?.codigo === 'ITEM_TRAVADO_INVENTARIO') { /* a janela do item travado já está na tela */ }
     else toast((res?.erro || res?.detalhe || 'Erro ao salvar atendimento') + ' — verifique o console', 'error', 6000);
     btn.disabled = false;
     btn.textContent = 'Concluir Atendimento';
@@ -17215,6 +17249,7 @@ function limparSaida() {
   _saiItemSel = null; _saiColabSel = null;
   ['saiItemBusca','saiQtd','saiObs','saiColabBusca'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
   ['saiArmazem','saiMotivo'].forEach(id => { const el = document.getElementById(id); if(el) el.selectedIndex = 0; });
+  document.getElementById('saiMotivoAviso')?.classList.add('hidden');
   const hoje = hojeBR();
   const dt = document.getElementById('saiData'); if(dt) dt.value = hoje;
   document.getElementById('saiSaldoBox')?.classList.add('hidden');
@@ -17311,10 +17346,12 @@ async function registrarSaida() {
     { item_id:itemId, armazem_id:armazem, data, quantidade:qtd, motivo, observacao:obs, colaborador_id:colabId });
 
   if (res?.ok) {
-    toast('Saída registrada com sucesso!', 'success');
+    // Perda/Extravio e Ajuste de Estoque viram prejuízo a definir no Painel Brasil (10/12/2026)
+    if (res.prejuizo) toast(res.mensagem || 'Saída registrada. Foi para os Prejuízos a definir do Painel Brasil.', 'warn', 9000);
+    else toast('Saída registrada com sucesso!', 'success');
     limparSaida();
     carregarUltimasSaidas();
-  } else {
+  } else if (res?.codigo !== 'ITEM_TRAVADO_INVENTARIO') {
     console.log('res completo:', res);
     toast(res?.erro || 'Erro ao registrar saída', 'error');
   }
@@ -17349,9 +17386,18 @@ async function carregarUltimasSaidas() {
 }
 
 // ── TRANSFERÊNCIA ENTRE ARMAZÉNS ──
-// Vários itens de uma vez, com transporte, justificativa e PDF. O saldo muda na hora de
-// registrar (sai da origem e entra no destino), como sempre foi.
+// Vários itens de uma vez, com transporte, justificativa e PDF. Desde 10/12/2026 tem aceite:
+// ao enviar, sai da origem; só entra no destino quando o destino receber (conferindo o que
+// chegou). A falta vai para os Prejuízos a definir; a recusa devolve o material para a origem.
 let _traEstoque = [], _traItens = [], _traLista = [];
+const TRA_STATUS = {
+  EM_TRANSITO:        ['ambar', 'Em trânsito', 'truck'],
+  RECEBIDA:           ['verde', 'Recebida', 'check'],
+  RECEBIDA_COM_FALTA: ['laranja', 'Recebida com falta', 'triangle-alert'],
+  RECUSADA:           ['vermelho', 'Recusada', 'undo-2'],
+};
+const traSit = (st) => { const [m, r, i] = TRA_STATUS[st || 'RECEBIDA'] || ['cinza', st || '—', 'clipboard-list']; return gcaSit(r, m, i); };
+const traDias = (n) => (n == null ? '' : n === 0 ? 'enviada hoje' : n === 1 ? 'há 1 dia' : `há ${n} dias`);
 const traVal = (id) => (document.getElementById(id)?.value || '').trim();
 const traHoje = () => hojeBR();
 const TRA_MEIO = { PROPRIO: 'Meio próprio', TRANSPORTADORA: 'Transportadora', CORREIOS: 'Correios' };
@@ -17363,6 +17409,7 @@ async function traIniciar() {
   const mes = document.getElementById('traFiltroMes');
   if (mes && !mes.value) mes.value = traHoje().slice(0, 7);
   traCarregarLista();
+  traCarregarEmTransito();
   await Promise.all([populateArmazens('trfOrigem'), populateArmazens('trfDestino')]);
   ['trfOrigem', 'trfDestino'].forEach(id => { const el = document.getElementById(id); if (el) el.selectedIndex = 0; });
 }
@@ -17557,15 +17604,188 @@ async function traRegistrar() {
     if (btn) { btn.disabled = true; btn.innerHTML = '<svg class=ic aria-hidden=true><use href=#i-hourglass></use></svg> Registrando...'; }
     // Mexe no saldo: se algum dos dois armazéns estiver em inventário, passa pelo fluxo de liberação.
     const res = await apiMovimentacao('/transferencias-armazens', corpo);
-    if (!res?.ok) { toast(res?.erro || 'Erro ao registrar a transferência', 'error', 8000); return; }
-    toast(`Transferência ${res.numero} registrada — saldo atualizado`, 'success', 6000);
+    if (!res?.ok) { if (res?.codigo !== 'ITEM_TRAVADO_INVENTARIO') toast(res?.erro || 'Erro ao registrar a transferência', 'error', 8000); return; }
+    toast(res.mensagem || `Transferência ${res.numero} enviada`, 'success', 8000);
     traLimpar(false);
     traOrigemMudou();
     traCarregarLista();
+    traCarregarEmTransito();
     traAbrirDetalhe(res.id);
   } finally {
     window._processing_traRegistrar = false;
-    if (btn) { btn.disabled = false; btn.textContent = '↔ Registrar transferência'; }
+    if (btn) { btn.disabled = false; btn.textContent = '↔ Enviar transferência'; }
+  }
+}
+
+// Em trânsito (qualquer mês): o que o destino ainda não recebeu. O selo da aba conta só as
+// que este usuário pode receber (armazém de destino dele).
+async function traCarregarEmTransito() {
+  const card = document.getElementById('traCardTransito'), box = document.getElementById('traEmTransito');
+  const badge = document.getElementById('trfBadgeArm');
+  if (!box) return;
+  const res = await api('/transferencias-armazens/em-transito');
+  const lista = res?.ok ? (res.data || []) : [];
+  const n = res?.ok ? Number(res.a_receber) || 0 : 0;
+  if (badge) { badge.textContent = n; badge.classList.toggle('hidden', !n); }
+  card?.classList.toggle('hidden', !lista.length);
+  if (!lista.length) { box.innerHTML = ''; return; }
+  lista.sort((a, b) => Number(b.pode_receber) - Number(a.pode_receber));
+  box.innerHTML = lista.map(t => `
+    <div class="tfl-linha"${t.pode_receber ? ' style="border-color:var(--yellow)"' : ''}>
+      <div style="min-width:0">
+        <div style="font-size:12px;font-weight:700;color:var(--text-1)">${escHtml(t.numero)}
+          <span style="font-weight:500;color:var(--text-3)"> · ${escHtml(t.nome_armazem_origem || '—')} → ${escHtml(t.nome_armazem_destino || '—')}</span></div>
+        <div style="font-size:11px;color:var(--text-3);margin-top:2px">${escHtml(traDias(t.dias_em_transito))} · ${t.itens} item(ns), ${t.quantidade} un. · ${escHtml(TRA_MEIO[t.meio_transporte] || t.meio_transporte || '')} · enviada por ${escHtml(t.criado_por || '—')}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        ${Number(t.dias_em_transito) >= 3 ? `<span style="font-size:10px;font-weight:700;color:var(--red)"><svg class=ic aria-hidden=true><use href=#i-clock-3></use></svg> ${escHtml(traDias(t.dias_em_transito))}</span>` : ''}
+        ${t.pode_receber
+          ? `<button class="btn btn-primary" style="font-size:11px;padding:5px 10px" onclick="traAbrirReceber('${escJs(t.id)}')"><svg class=ic aria-hidden=true><use href=#i-package-check></use></svg> Receber</button>`
+          : `<span style="font-size:10px;color:var(--text-3)">aguardando ${escHtml(t.nome_armazem_destino || 'o destino')}</span>`}
+        <button class="row-action" onclick="traAbrirDetalhe('${escJs(t.id)}')">Ver</button>
+      </div>
+    </div>`).join('');
+}
+
+// Receber: confere item a item. Já vem preenchido com o que foi enviado; se chegou menos,
+// diz o que aconteceu (vai para os Prejuízos a definir). Seriais NR10: desmarcar o que não veio.
+let _traRec = null;
+async function traAbrirReceber(id) {
+  const res = await api(`/transferencias-armazens/${encodeURIComponent(id)}`);
+  if (!res?.ok) { toast(res?.erro || 'Erro ao abrir a transferência', 'error'); return; }
+  const t = res.data;
+  if (t.status !== 'EM_TRANSITO') { toast('Esta transferência já foi respondida', 'warn'); traCarregarEmTransito(); traCarregarLista(); return; }
+  if (!t.pode_receber) { toast(`Só quem cuida de ${t.nome_armazem_destino} pode receber esta transferência`, 'warn', 6000); return; }
+  _traRec = t;
+  document.getElementById('modalTraDetalhe')?.remove();
+  document.getElementById('modalTraReceber')?.remove();
+  const m = document.createElement('div');
+  m.className = 'modal-overlay'; m.id = 'modalTraReceber';
+  m.innerHTML = `
+    <div class="modal-box modal-alto" style="max-width:760px;width:100%">
+      <div class="modal-header">
+        <div><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-package-check></use></svg> Receber ${escHtml(t.numero)}</div>
+          <div style="font-size:11px;color:var(--text-3)">${escHtml(t.nome_armazem_origem || '—')} → ${escHtml(t.nome_armazem_destino || '—')} · enviada por ${escHtml(t.criado_por || '—')} ${escHtml(traDias(t.dias_em_transito))}</div></div>
+        <button class="modal-close" onclick="document.getElementById('modalTraReceber').remove()">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12px;color:var(--text-2);background:var(--bg);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px;line-height:1.5">
+          Confira o material e informe <b>quanto chegou</b> de cada item. Entra no saldo de ${escHtml(t.nome_armazem_destino || 'destino')} só o que chegou.
+          Se faltar algo, diga o que aconteceu: a falta vai para os <b>Prejuízos a definir</b> do Painel Brasil.
+        </div>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>Item</th><th style="text-align:center">Enviado</th><th style="text-align:center">Chegou</th><th>Un.</th></tr></thead>
+          <tbody>${(t.itens || []).map((i, idx) => `
+            <tr>
+              <td class="td-main">${escHtml(i.descricao)}<div style="font-size:10px;color:var(--text-3);font-weight:500">${escHtml(i.codigo || 's/ código')}</div></td>
+              <td style="text-align:center">${Number(i.quantidade)}</td>
+              <td style="text-align:center"><input type="number" min="0" max="${Number(i.quantidade)}" step="any" value="${Number(i.quantidade)}" class="form-input" id="traRecQtd_${idx}" style="width:90px;text-align:center" oninput="traRecQtdMudou(${idx})"></td>
+              <td style="font-size:11px">${escHtml(i.un_med || 'UN')}</td>
+            </tr>
+            <tr id="traRecFaltaLinha_${idx}" class="hidden"><td colspan="4" style="background:var(--bg);padding:8px 12px">
+              <label class="form-label" style="color:var(--red)">O que aconteceu com <span id="traRecFaltaQtd_${idx}"></span> que não chegou? *</label>
+              <input class="form-input" id="traRecMotivo_${idx}" maxlength="300" placeholder="Ex.: caixa chegou aberta, faltando 2 pares">
+            </td></tr>
+            ${(i.seriais || []).length ? `<tr><td colspan="4" style="background:var(--bg);padding:8px 12px">
+              <div style="font-size:11px;color:var(--text-2);margin-bottom:6px"><svg class=ic aria-hidden=true><use href=#i-microscope></use></svg> Seriais NR10 enviados — desmarque o que <b>não</b> chegou:</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${i.seriais.map(x => `<label style="font-family:var(--font-mono);font-size:11px;cursor:pointer"><input type="checkbox" class="traRecSerial_${idx}" value="${escHtml(x)}" checked> ${escHtml(x)}</label>`).join('')}</div>
+            </td></tr>` : ''}`).join('')}</tbody>
+        </table></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-ghost" style="color:var(--red)" onclick="traAbrirRecusar('${escJs(t.id)}')"><svg class=ic aria-hidden=true><use href=#i-undo-2></use></svg> Recusar tudo</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost" onclick="document.getElementById('modalTraReceber').remove()">Cancelar</button>
+          <button class="btn btn-primary" id="traBtnReceber" onclick="traConfirmarReceber()"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Confirmar recebimento</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(m);
+}
+
+function traRecQtdMudou(idx) {
+  const it = _traRec?.itens?.[idx];
+  if (!it) return;
+  const q = Number(document.getElementById(`traRecQtd_${idx}`)?.value);
+  const falta = Math.round((Number(it.quantidade) - (Number.isFinite(q) ? q : 0)) * 10000) / 10000;
+  document.getElementById(`traRecFaltaLinha_${idx}`)?.classList.toggle('hidden', !(falta > 0));
+  const el = document.getElementById(`traRecFaltaQtd_${idx}`);
+  if (el) el.textContent = `${falta} ${it.un_med || 'UN'}`;
+}
+
+async function traConfirmarReceber() {
+  const t = _traRec;
+  if (!t || window._processing_traReceber) return;
+  const itens = [];
+  for (const [idx, i] of (t.itens || []).entries()) {
+    const bruto = document.getElementById(`traRecQtd_${idx}`)?.value;
+    const q = Number(bruto);
+    if (bruto === '' || !Number.isFinite(q) || q < 0) { toast(`Informe quanto chegou de "${i.descricao}"`, 'warn'); return; }
+    if (q > Number(i.quantidade)) { toast(`"${i.descricao}": foram enviados ${Number(i.quantidade)}`, 'warn'); return; }
+    const motivo = (document.getElementById(`traRecMotivo_${idx}`)?.value || '').trim();
+    if (q < Number(i.quantidade) && motivo.length < 5) { toast(`"${i.descricao}": diga o que aconteceu com o que não chegou`, 'warn', 6000); document.getElementById(`traRecMotivo_${idx}`)?.focus(); return; }
+    const seriais = (i.seriais || []).length ? [...document.querySelectorAll(`.traRecSerial_${idx}:checked`)].map(c => c.value) : undefined;
+    itens.push({ id: i.id, quantidade_recebida: q, motivo_falta: motivo, ...(seriais ? { seriais_recebidos: seriais } : {}) });
+  }
+  const faltas = itens.filter((x, idx) => x.quantidade_recebida < Number(t.itens[idx].quantidade));
+  if (faltas.length && !confirm(`${faltas.length} item(ns) chegaram com falta. A falta vai para os Prejuízos a definir do Painel Brasil.\n\nConfirmar o recebimento?`)) return;
+  window._processing_traReceber = true;
+  const btn = document.getElementById('traBtnReceber');
+  if (btn) { btn.disabled = true; btn.textContent = 'Recebendo...'; }
+  try {
+    const res = await apiMovimentacao(`/transferencias-armazens/${encodeURIComponent(t.id)}/receber`, { itens });
+    if (!res?.ok) { if (res?.codigo !== 'ITEM_TRAVADO_INVENTARIO') toast(res?.erro || 'Erro ao receber', 'error', 8000); return; }
+    toast(res.mensagem || 'Transferência recebida', res.status === 'RECEBIDA_COM_FALTA' ? 'warn' : 'success', 8000);
+    document.getElementById('modalTraReceber')?.remove();
+    _traRec = null;
+    traCarregarEmTransito(); traCarregarLista();
+  } finally {
+    window._processing_traReceber = false;
+    if (btn) { btn.disabled = false; btn.innerHTML = '<svg class=ic aria-hidden=true><use href=#i-check></use></svg> Confirmar recebimento'; }
+  }
+}
+
+function traAbrirRecusar(id) {
+  document.getElementById('modalTraRecusar')?.remove();
+  const t = (_traRec && _traRec.id === id) ? _traRec : null;
+  const m = document.createElement('div');
+  m.className = 'modal-overlay'; m.id = 'modalTraRecusar'; m.style.zIndex = 10050;
+  m.innerHTML = `
+    <div class="modal-box" style="max-width:480px;width:100%">
+      <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-undo-2></use></svg> Recusar ${escHtml(t?.numero || 'a transferência')}</div>
+        <button class="modal-close" onclick="document.getElementById('modalTraRecusar').remove()">×</button></div>
+      <div class="modal-body" style="font-size:12px;line-height:1.5">
+        <p style="margin:0 0 10px">Recusar devolve <b>todo o material</b> para ${escHtml(t?.nome_armazem_origem || 'a origem')}. Nada entra no seu armazém.
+        Se só faltou parte, use <b>Confirmar recebimento</b> com a quantidade que chegou.</p>
+        <label class="form-label">Por que está recusando? *</label>
+        <textarea id="traRecusaMotivo" class="form-input" rows="3" maxlength="500" style="resize:vertical" placeholder="Ex.: material não foi pedido por esta base"></textarea>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn btn-ghost" onclick="document.getElementById('modalTraRecusar').remove()">Voltar</button>
+        <button class="btn btn-primary" style="background:var(--red);border-color:var(--red)" id="traBtnRecusar" onclick="traConfirmarRecusa('${escJs(id)}')">Recusar</button>
+      </div>
+    </div>`;
+  document.body.appendChild(m);
+  document.getElementById('traRecusaMotivo')?.focus();
+}
+
+async function traConfirmarRecusa(id) {
+  if (window._processing_traRecusar) return;
+  const motivo = (document.getElementById('traRecusaMotivo')?.value || '').trim();
+  if (motivo.length < 5) { toast('Diga por que está recusando', 'warn'); return; }
+  window._processing_traRecusar = true;
+  const btn = document.getElementById('traBtnRecusar');
+  if (btn) { btn.disabled = true; btn.textContent = 'Recusando...'; }
+  try {
+    const res = await apiMovimentacao(`/transferencias-armazens/${encodeURIComponent(id)}/recusar`, { motivo });
+    if (!res?.ok) { if (res?.codigo !== 'ITEM_TRAVADO_INVENTARIO') toast(res?.erro || 'Erro ao recusar', 'error', 8000); return; }
+    toast(res.mensagem || 'Transferência recusada', 'success', 8000);
+    ['modalTraRecusar', 'modalTraReceber', 'modalTraDetalhe'].forEach(x => document.getElementById(x)?.remove());
+    _traRec = null;
+    traCarregarEmTransito(); traCarregarLista();
+  } finally {
+    window._processing_traRecusar = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Recusar'; }
   }
 }
 
@@ -17586,14 +17806,36 @@ async function traCarregarLista() {
       <div style="min-width:0">
         <div style="font-size:12px;font-weight:700;color:var(--text-1)">${escHtml(t.numero)}
           <span style="font-weight:500;color:var(--text-3)"> · ${escHtml(t.nome_armazem_origem || '—')} → ${escHtml(t.nome_armazem_destino || '—')}</span></div>
-        <div style="font-size:11px;color:var(--text-3);margin-top:2px">${t.data ? formatarData(t.data) : '—'} · ${t.itens} item(ns), ${t.quantidade} un. · ${escHtml(TRA_MEIO[t.meio_transporte] || t.meio_transporte)} · por ${escHtml(t.criado_por || '—')}</div>
+        <div style="font-size:11px;color:var(--text-3);margin-top:2px">${t.data ? formatarData(t.data) : '—'} · ${t.itens} item(ns), ${t.quantidade} un. · ${escHtml(TRA_MEIO[t.meio_transporte] || t.meio_transporte)} · por ${escHtml(t.criado_por || '—')}${t.recebido_por ? ` · recebida por ${escHtml(t.recebido_por)}${t.mesma_pessoa ? ' (mesma pessoa)' : ''}` : ''}${t.recusado_por ? ` · recusada por ${escHtml(t.recusado_por)}` : ''}</div>
         <div style="font-size:11px;color:var(--text-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(t.justificativa || '')}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        ${traSit(t.status)}
+        ${t.pode_receber ? `<button class="row-action" style="color:var(--accent-text);font-weight:700" onclick="traAbrirReceber('${escJs(t.id)}')">Receber</button>` : ''}
         <button class="row-action" onclick="traAbrirDetalhe('${escJs(t.id)}')">Ver</button>
         <button class="row-action" onclick="traBaixarPDF('${escJs(t.id)}')">PDF</button>
       </div>
     </div>`).join('');
+}
+
+const traTemRecebimento = (t) => (t.itens || []).some(i => i.quantidade_recebida != null);
+
+function traSeriaisDetalhe(i) {
+  const env = i.seriais || [];
+  if (!env.length) return '';
+  const rec = Array.isArray(i.seriais_recebidos) ? i.seriais_recebidos : null;
+  return `<div style="font-size:10px;font-weight:500;color:var(--text-3);font-family:var(--font-mono);margin-top:2px"><svg class=ic aria-hidden=true><use href=#i-microscope></use></svg> ${env.map(x =>
+    rec && !rec.includes(x) ? `<span style="color:var(--red);text-decoration:line-through" title="Não chegou">${escHtml(x)}</span>` : escHtml(x)).join(', ')}</div>`;
+}
+
+// Quem recebeu/recusou e quando — o histórico que fica para auditoria
+function traBlocoSituacao(t) {
+  const caixa = (cor, html) => `<div style="border-left:3px solid ${cor};background:var(--bg);border-radius:var(--radius-sm);padding:8px 12px;margin-bottom:14px;font-size:12px;line-height:1.5">${html}</div>`;
+  if (t.status === 'EM_TRANSITO') return caixa('var(--yellow)', `<b>Em trânsito</b> ${escHtml(traDias(t.dias_em_transito))}. Saiu de ${escHtml(t.nome_armazem_origem || '—')} e ainda não entrou em ${escHtml(t.nome_armazem_destino || '—')}: entra quando o destino receber.`);
+  if (t.status === 'RECUSADA') return caixa('var(--red)', `<b>Recusada</b> por ${escHtml(t.recusado_por || '—')} em ${tflDataHora(t.recusado_em)}. O material voltou para ${escHtml(t.nome_armazem_origem || '—')}.<br><span style="color:var(--text-3)">Motivo:</span> ${escHtml(t.motivo_recusa || '—')}`);
+  if (t.recebido_por) return caixa(t.status === 'RECEBIDA_COM_FALTA' ? 'var(--orange, #f97316)' : 'var(--green)',
+    `<b>${t.status === 'RECEBIDA_COM_FALTA' ? 'Recebida com falta' : 'Recebida'}</b> por ${escHtml(t.recebido_por)}${t.mesma_pessoa ? ' (a mesma pessoa que enviou)' : ''} em ${tflDataHora(t.recebido_em)}.${t.status === 'RECEBIDA_COM_FALTA' ? ' O que não chegou foi para os Prejuízos a definir do Painel Brasil.' : ''}`);
+  return '';
 }
 
 // O PDF exige o token, então não dá pra abrir por link direto: baixa como blob.
@@ -17621,8 +17863,8 @@ async function traAbrirDetalhe(id) {
   m.innerHTML = `
     <div class="modal-box modal-alto" style="max-width:720px;width:100%">
       <div class="modal-header">
-        <div><div class="modal-title">↔ ${escHtml(t.numero)}</div>
-          <div style="font-size:11px;color:var(--text-3)">${t.data ? formatarData(t.data) : '—'} · registrada por ${escHtml(t.criado_por || '—')} · responsável ${escHtml(t.nome_responsavel || '—')}</div></div>
+        <div><div class="modal-title">↔ ${escHtml(t.numero)} ${traSit(t.status)}</div>
+          <div style="font-size:11px;color:var(--text-3)">${t.data ? formatarData(t.data) : '—'} · enviada por ${escHtml(t.criado_por || '—')} · responsável ${escHtml(t.nome_responsavel || '—')}</div></div>
         <button class="modal-close" onclick="document.getElementById('modalTraDetalhe').remove()">×</button>
       </div>
       <div class="modal-body">
@@ -17630,6 +17872,7 @@ async function traAbrirDetalhe(id) {
           <div style="background:var(--bg);border-radius:var(--radius-md);padding:10px 12px"><div class="tfl-secao" style="margin-bottom:4px">Origem</div><div style="font-size:13px;font-weight:700;color:var(--text-1)">${escHtml(t.nome_armazem_origem || '—')}</div></div>
           <div style="background:var(--bg);border-radius:var(--radius-md);padding:10px 12px"><div class="tfl-secao" style="margin-bottom:4px">Destino</div><div style="font-size:13px;font-weight:700;color:var(--text-1)">${escHtml(t.nome_armazem_destino || '—')}</div></div>
         </div>
+        ${traBlocoSituacao(t)}
         <div class="tfl-secao">Transporte — ${escHtml(TRA_MEIO[t.meio_transporte] || '')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;margin-bottom:14px">
           ${linhasTransp.map(([k, v]) => `<span><span style="color:var(--text-3)">${k}:</span> <strong>${escHtml(v || '—')}</strong></span>`).join('')}
@@ -17638,14 +17881,15 @@ async function traAbrirDetalhe(id) {
         <div style="font-size:12px;color:var(--text-1);margin-bottom:14px;white-space:pre-wrap">${escHtml(t.justificativa || '—')}</div>
         <div class="tfl-secao">Itens</div>
         <div style="overflow-x:auto;margin-bottom:10px"><table>
-          <thead><tr><th>Item</th><th>Código</th><th style="text-align:center">Qtd.</th><th>Un.</th></tr></thead>
-          <tbody>${(t.itens || []).map(i => `<tr><td class="td-main">${escHtml(i.descricao)}${(i.seriais || []).length ? `<div style="font-size:10px;font-weight:500;color:var(--text-3);font-family:var(--font-mono);margin-top:2px"><svg class=ic aria-hidden=true><use href=#i-microscope></use></svg> ${i.seriais.map(escHtml).join(', ')}</div>` : ''}</td><td style="font-size:11px">${escHtml(i.codigo || '—')}</td><td style="text-align:center">${Number(i.quantidade)}</td><td style="font-size:11px">${escHtml(i.un_med || 'UN')}</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Item</th><th>Código</th><th style="text-align:center">Enviado</th>${traTemRecebimento(t) ? '<th style="text-align:center">Chegou</th>' : ''}<th>Un.</th></tr></thead>
+          <tbody>${(t.itens || []).map(i => `<tr><td class="td-main">${escHtml(i.descricao)}${traSeriaisDetalhe(i)}${i.motivo_falta ? `<div style="font-size:11px;font-weight:500;color:var(--red);margin-top:2px"><svg class=ic aria-hidden=true><use href=#i-triangle-alert></use></svg> Faltou: ${escHtml(i.motivo_falta)}</div>` : ''}</td><td style="font-size:11px">${escHtml(i.codigo || '—')}</td><td style="text-align:center">${Number(i.quantidade)}</td>${traTemRecebimento(t) ? `<td style="text-align:center;font-weight:700;color:${Number(i.quantidade_recebida) < Number(i.quantidade) ? 'var(--red)' : 'var(--green)'}">${i.quantidade_recebida == null ? '—' : Number(i.quantidade_recebida)}</td>` : ''}<td style="font-size:11px">${escHtml(i.un_med || 'UN')}</td></tr>`).join('')}</tbody>
         </table></div>
         ${t.observacao ? `<div style="font-size:12px;color:var(--text-2)"><span style="color:var(--text-3)">Observação:</span> ${escHtml(t.observacao)}</div>` : ''}
       </div>
       <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px">
         <button class="btn btn-ghost" onclick="document.getElementById('modalTraDetalhe').remove()">Fechar</button>
-        <button class="btn btn-primary" onclick="traBaixarPDF('${escJs(t.id)}')"><svg class=ic aria-hidden=true><use href=#i-file-text></use></svg> PDF</button>
+        <button class="btn ${t.pode_receber ? 'btn-ghost' : 'btn-primary'}" onclick="traBaixarPDF('${escJs(t.id)}')"><svg class=ic aria-hidden=true><use href=#i-file-text></use></svg> PDF</button>
+        ${t.pode_receber ? `<button class="btn btn-primary" onclick="traAbrirReceber('${escJs(t.id)}')"><svg class=ic aria-hidden=true><use href=#i-package-check></use></svg> Receber</button>` : ''}
       </div>
     </div>`;
   m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
@@ -20439,7 +20683,33 @@ async function apiMovimentacao(rota, corpo, opts = {}) {
     if (overlay) overlay.style.display = displayAnterior || 'flex';
     res = await api(rota, { method: 'POST', ...opts, body: JSON.stringify({ ...corpo, liberacao_inventario: { justificativa } }) });
   }
+  // Item travado pela divergência do inventário (10/12/2026): janela que fica na tela dizendo qual
+  // item e o que fazer — antes era um aviso de 6 s que passava despercebido.
+  if (res?.codigo === 'ITEM_TRAVADO_INVENTARIO') {
+    mostrarItemTravado(res);
+    res = { ...res, erro: 'Item travado pelo inventário: veja a janela.' };
+  }
   return res;
+}
+
+function mostrarItemTravado(res) {
+  document.getElementById('modalItemTravado')?.remove();
+  const itens = Array.isArray(res?.itens) ? res.itens : [];
+  const porques = [...new Set(itens.map(i => i.porque).filter(Boolean))];
+  const el = document.createElement('div');
+  el.className = 'modal-overlay'; el.id = 'modalItemTravado'; el.style.zIndex = 10060;
+  el.innerHTML = `<div class="modal-box" style="max-width:520px;width:100%">
+    <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> Item travado pelo inventário</div><button class="modal-close" data-fechar>×</button></div>
+    <div class="modal-body" style="font-size:13px;line-height:1.6">
+      <p style="margin:0 0 8px"><b>Nada foi salvo.</b> ${itens.length === 1 ? 'Este item está travado' : 'Estes itens estão travados'} porque a divergência do inventário ainda não foi tratada:</p>
+      <ul style="margin:0 0 10px 18px;padding:0">${(itens.length ? itens : [{ nome_item: '' }]).map(i => `<li><b>${escHtml(i.nome_item || i.item_id || '')}</b></li>`).join('')}</ul>
+      ${porques.length ? `<p style="margin:0 0 8px;color:var(--text-2)">${porques.map(escHtml).join('<br>')}</p>` : ''}
+      <p style="margin:0">Para seguir: <b>tire ${itens.length === 1 ? 'este item' : 'estes itens'}</b> do lançamento e conclua o resto, ou trate a divergência antes (Inventário → detalhe do inventário → Tratativa).</p>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" data-fechar>Entendi</button></div>
+  </div>`;
+  el.addEventListener('click', e => { if (e.target.closest('[data-fechar]')) el.remove(); });
+  document.body.appendChild(el);
 }
 
 async function liberarAtrasoInventario(armazemId, anoMes) {
@@ -20794,9 +21064,6 @@ function renderDetalheInventario() {
       <td style="white-space:normal;line-height:2">
         ${fechado && it.divergencia && !it.corrigido && !_invDetalheAberto.inventario.exige_tratativa ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="corrigirDivergenciaInv('${escJs(it.id)}')">Corrigir</button>` : ''}
         ${it.tratativa_status && (it.travado || (it.tratativas || []).length) ? `<button class="row-action" style="${it.travado ? 'color:var(--accent-text);font-weight:700' : ''}" onclick="abrirTratativaInv('${escJs(it.id)}')">${it.travado ? 'Tratativa' : 'Ver tratativa'}</button>` : ''}
-        ${fechado && it.divergencia && !invTratFechado(it) ? (it.divergencia_reclassificada
-            ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="reclassificarDivergencia('${escJs(it.id)}', true)">Desfazer</button>`
-            : `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="reclassificarDivergencia('${escJs(it.id)}', false)">Não é divergência</button>`) : ''}
       </td>
     </tr>`;
   }).join('');
@@ -20831,11 +21098,54 @@ async function reclassificarDivergencia(itemId, desfazer) {
 let _invTrat = null;
 const INV_TRAT_ROT = { SAIDA_NAO_LANCADA: 'Saída que não foi lançada', ENTRADA_NAO_LANCADA: 'Entrada que não foi lançada',
   PERDA: 'Perda (sumiu, sem explicação)', SOBRA: 'Sobra (sem explicação)' };
+// 10/12/2026 (regra do usuário): a liberação serve só para o lançamento e o DESTINO informados, por
+// 1 hora. Igual ao servidor (services/tratativa_divergencia.js → LANCAMENTOS). Sem "Outro": se não se
+// sabe para onde o material foi, é Perda.
 const INV_TRAT_LANC = {
-  SAIDA_NAO_LANCADA: ['Atendimento', 'Saída (aba Saída)', 'Transferência entre armazéns', 'Transferência entre filiais', 'Laudo / descarte NR10', 'Outro'],
-  ENTRADA_NAO_LANCADA: ['Entrada de NF', 'Devolução de colaborador', 'Transferência recebida', 'Recuperação', 'Outro'],
+  SAIDA_NAO_LANCADA: ['Atendimento', 'Saída: descarte', 'Transferência entre armazéns', 'Transferência entre filiais', 'Laudo / descarte NR10'],
+  ENTRADA_NAO_LANCADA: ['Entrada de NF', 'Devolução de colaborador', 'Transferência recebida de armazém', 'Transferência recebida de filial', 'Recuperação'],
 };
-const INV_TRAT_SIT = { ABERTA: 'liberado para lançar', USADA: 'lançado', FEITA: 'lançado pelo GCA', CANCELADA: 'cancelado', EXPIRADA: 'expirou' };
+const INV_TRAT_DEST = { 'Atendimento': 'COLABORADOR', 'Transferência entre armazéns': 'ARMAZEM',
+  'Transferência entre filiais': 'FILIAL', 'Entrada de NF': 'NF', 'Devolução de colaborador': 'COLABORADOR',
+  'Transferência recebida de armazém': 'ARMAZEM', 'Transferência recebida de filial': 'FILIAL' };
+const INV_TRAT_DEST_ROT = { COLABORADOR: 'Quem recebeu (ou devolveu) o material', ARMAZEM: 'Armazém', FILIAL: 'Filial', NF: 'Número da nota fiscal' };
+// Como fazer o lançamento depois de liberar
+const INV_TRAT_COMO = {
+  'Atendimento': 'Faça o atendimento para esta pessoa. O item libera na hora, mas a pessoa tem 24 h para assinar; sem a assinatura, o item trava de novo até a assinatura aparecer.',
+  'Saída: descarte': 'Na aba Saída, motivo "Descarte".',
+  'Transferência entre armazéns': 'Faça a transferência para este armazém. A tratativa só fecha quando o destino receber.',
+  'Transferência entre filiais': 'Faça a transferência para esta filial. A tratativa só fecha quando a filial receber.',
+  'Laudo / descarte NR10': 'Envie o serial para laudo ou faça o descarte NR10.',
+  'Entrada de NF': 'Dê a entrada pelo recebimento da SC ou na aba Entrada com o motivo "Compra / Aquisição".',
+  'Devolução de colaborador': 'Registre a devolução desta pessoa no Controle de Materiais.',
+  'Transferência recebida de armazém': 'Receba a transferência que veio deste armazém.',
+  'Transferência recebida de filial': 'Receba a transferência que veio desta filial.',
+  'Recuperação': 'Faça a recuperação pela tela de Recuperados.',
+};
+// Material do cliente: a lista antiga (sem "Outro") até a revisão do inventário ENEL
+const INV_TRAT_LANC_CLI = {
+  SAIDA_NAO_LANCADA: ['Atendimento', 'Saída (aba Saída)', 'Transferência entre armazéns', 'Transferência entre filiais', 'Laudo / descarte NR10'],
+  ENTRADA_NAO_LANCADA: ['Entrada de NF', 'Devolução de colaborador', 'Transferência recebida', 'Recuperação'],
+};
+const invTratListas = () => (_invTratCli ? INV_TRAT_LANC_CLI : INV_TRAT_LANC);
+const INV_TRAT_SIT = { ABERTA: 'liberado para lançar', USADA: 'lançado', FEITA: 'lançado pelo GCA', CANCELADA: 'cancelado', EXPIRADA: 'expirou',
+  AGUARDANDO_ACEITE: 'esperando o destino receber', AGUARDANDO_ASSINATURA: 'lançado; falta a assinatura',
+  SEM_ASSINATURA: 'TRAVADO: a assinatura não veio em 24 h' };
+// Correção por atendimento (10/12/2026): o colaborador tem 24 h para assinar
+function invTratAssinarAte(l) {
+  const ms = new Date(l.expira_em).getTime() - Date.now();
+  const quando = new Date(l.expira_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+  if (!(ms > 0)) return `<span style="color:var(--red);font-weight:700">prazo da assinatura venceu (${quando})</span>`;
+  const min = Math.ceil(ms / 60000), h = Math.floor(min / 60), m = min % 60;
+  return `<span style="color:${ms < 4 * 3600e3 ? 'var(--red)' : 'var(--yellow)'};font-weight:700">assinar até ${quando} (faltam ${h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`})</span>`;
+}
+const INV_TRAT_REF = { ATENDIMENTO: 'Atendimento', MOVIMENTACAO: 'Movimentação', TRANSF_ARMAZEM: 'Transferência', TRANSF_FILIAL: 'Transferência entre filiais', DEVOLUCAO: 'Devolução' };
+function invTratExpira(l) {
+  const ms = new Date(l.expira_em).getTime() - Date.now();
+  if (!(ms > 0)) return 'expirou';
+  const m = Math.ceil(ms / 60000);
+  return `vence em ${m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`}`;
+}
 const invTratFechado = (i) => i.tratativa_status === 'EM_TRATATIVA' || (i.tratativa_status === 'TRATADA' && !i.divergencia_reclassificada);
 const invNum = (n) => String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',');
 function invTratPrazo(it) {
@@ -20872,7 +21182,7 @@ function renderTratativaInv() {
   const resto = Number(it.diferenca_restante ?? 0);
   const justificado = !!it.tratativa_justificativa;
   const podeLancar = it.travado && justificado && resto !== 0 && !it.possui_serie;
-  document.getElementById('invTratInfo').innerHTML = `${escHtml(it.nome_item || '')} · ${escHtml(_invTratCli ? 'Material do cliente' : (_invDetalheAberto.inventario.nome_armazem || ''))} · ${invTratPrazo(it)}`;
+  document.getElementById('invTratInfo').innerHTML = [escHtml(it.nome_item || ''), escHtml(_invTratCli ? 'Material do cliente' : (_invDetalheAberto.inventario.nome_armazem || '')), it.travado ? invTratPrazo(it) : ''].filter(Boolean).join(' · ');
   const linhas = it.tratativas || [];
   const tipos = resto < 0 ? ['SAIDA_NAO_LANCADA', 'PERDA'] : ['ENTRADA_NAO_LANCADA', 'SOBRA'];
   // Liberação aberta ainda não usada já "reserva" parte da diferença
@@ -20886,7 +21196,8 @@ function renderTratativaInv() {
       <div class="ea-resumo-card"><b style="color:${resto ? 'var(--red)' : 'var(--green)'}">${resto ? invNum(Math.abs(resto)) : '0'}</b><span>${resto < 0 ? 'falta explicar (faltou)' : resto > 0 ? 'falta explicar (sobrou)' : 'saldo bate'}</span></div>
     </div>
     <div style="font-size:11px;color:var(--text-3);line-height:1.5"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg>
-      ${!it.travado ? 'Tratativa concluída: o item foi destravado.' : it.possui_serie ? 'Os seriais divergentes deste material estão travados até a tratativa de cada um. Os outros seriais do modelo saem normalmente.'
+      ${invTratSemAssinatura(linhas) ? `<b style="color:var(--red)">Travado até ${escHtml(invTratSemAssinatura(linhas).destino_nome || 'o colaborador')} assinar o atendimento que corrigiu a divergência</b> (o prazo de 24 h venceu). Libera sozinho quando a assinatura aparecer. Se o atendimento for cancelado, a diferença volta para tratar.`
+        : !it.travado ? `Tratativa concluída: o item foi destravado.${linhas.some(l => l.status === 'AGUARDANDO_ASSINATURA') ? ' <b style="color:var(--yellow)">Falta a assinatura do atendimento: sem ela no prazo, o item trava de novo.</b>' : ''}` : it.possui_serie ? 'Os seriais divergentes deste material estão travados até a tratativa de cada um. Os outros seriais do modelo saem normalmente.'
         : _invTratCli ? 'Este material está travado na filial (nenhuma entrada, saída ou atendimento) até o saldo bater com a contagem.'
         : 'Este item está travado neste armazém (nenhuma entrada, saída ou transferência) até o saldo bater com a contagem.'}</div>
 
@@ -20894,7 +21205,7 @@ function renderTratativaInv() {
       <div style="font-size:12px;font-weight:700;color:var(--text-1);margin-bottom:6px">1. Justificativa — o que aconteceu?</div>
       ${justificado ? `<div style="font-size:12px;color:var(--text-1);background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px;white-space:pre-wrap">${escHtml(it.tratativa_justificativa)}</div>
         <div style="font-size:10px;color:var(--text-3);margin-top:3px">${escHtml(it.justificado_por || '')}${it.justificado_em ? ' · ' + formatarDataHora(it.justificado_em) : ''}
-          ${it.travado ? ` · <a href="#" onclick="event.preventDefault();invTratEditarJust()">editar</a>` : ''}</div>` : ''}
+          ${it.travado && (!linhas.length || it.pedido_troca?.status === 'APROVADO') ? ` · <a href="#" onclick="event.preventDefault();invTratEditarJust()">editar</a>` : ''}</div>` : ''}
       <div id="invTratJustBox" class="${justificado ? 'hidden' : ''}" style="display:flex;flex-direction:column;gap:6px">
         <textarea id="invTratJust" class="form-input" rows="3" placeholder="Ex.: atendimento do João em 12/11 não foi lançado no sistema; o restante não foi encontrado.">${escHtml(it.tratativa_justificativa || '')}</textarea>
         <div><button class="btn btn-primary" style="font-size:12px" data-perm-btn="inventario_ajustar_divergencia" onclick="salvarJustificativaInv()">Salvar justificativa</button></div>
@@ -20906,14 +21217,19 @@ function renderTratativaInv() {
       ${linhas.length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">${linhas.map(l => `
         <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 10px;font-size:12px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between">
           <div style="line-height:1.45">
-            <b>${escHtml(INV_TRAT_ROT[l.tipo] || l.tipo)}</b>: ${invNum(l.quantidade)}${l.lancamento ? ` · ${escHtml(l.lancamento)}` : ''}
-            <span style="color:var(--text-3)"> · ${escHtml(INV_TRAT_SIT[l.status] || l.status)}${l.status === 'ABERTA' && l.expira_em ? ` até ${formatarDataHora(l.expira_em)}` : ''}${Number(l.quantidade_usada) && l.status === 'ABERTA' ? ` (${invNum(l.quantidade_usada)} já lançado)` : ''}</span>
+            <b>${escHtml(INV_TRAT_ROT[l.tipo] || l.tipo)}</b>: ${invNum(l.quantidade)}${l.lancamento ? ` · ${escHtml(l.lancamento)}` : ''}${l.destino_nome ? ` — <b>${escHtml(l.destino_nome)}</b>` : ''}
+            ${l.troca ? `<span style="font-size:10px;font-weight:700;color:var(--accent-text);border:1px solid var(--accent-text);border-radius:8px;padding:0 5px;margin-left:4px"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> troca</span>` : ''}
+            <span style="color:${l.status === 'SEM_ASSINATURA' ? 'var(--red);font-weight:700' : 'var(--text-3)'}"> · ${escHtml(INV_TRAT_SIT[l.status] || l.status)}${l.status === 'ABERTA' && l.expira_em ? ` · ${invTratExpira(l)}` : ''}${l.status === 'AGUARDANDO_ASSINATURA' && l.expira_em ? ` · ${invTratAssinarAte(l)}` : ''}${Number(l.quantidade_usada) && l.status === 'ABERTA' ? ` (${invNum(l.quantidade_usada)} já lançado)` : ''}</span>
+            ${l.ref_id ? `<div style="font-size:11px;color:var(--text-2)">Lançamento: ${escHtml(INV_TRAT_REF[l.ref_tipo] || 'lançamento')} ${escHtml(l.ref_numero || l.ref_id)}</div>` : ''}
+            ${l.troca && l.troca_motivo ? `<div style="font-size:11px;color:var(--text-3)">Motivo da troca: ${escHtml(l.troca_motivo)}</div>` : ''}
+            ${(l.usos || []).filter(u => u.desfeito).map(u => `<div style="font-size:11px;color:var(--red)">Desfeito: ${escHtml(u.motivo || '')}</div>`).join('')}
             ${l.tipo === 'PERDA' ? `<div style="font-size:11px;color:var(--text-3)">Valor ${finR$(l.valor_total || 0)} · ${l.decisao === 'PENDENTE' ? 'aguardando a decisão no Painel Brasil' : l.decisao === 'DESCONTO' ? `desconto de ${escHtml(l.colaborador_nome || '')}` : 'a empresa assumiu'}</div>` : ''}
             ${l.observacao ? `<div style="font-size:11px;color:var(--text-3)">${escHtml(l.observacao)}</div>` : ''}
             <div style="font-size:10px;color:var(--text-3)">${escHtml(l.usuario || '')} · ${formatarDataHora(l.criado_em)}</div>
           </div>
           ${l.status === 'ABERTA' ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="cancelarLinhaTratativaInv('${escJs(l.id)}')">Cancelar</button>` : ''}
         </div>`).join('')}</div>` : ''}
+      ${!_invTratCli && it.travado && !invTratSemAssinatura(linhas) ? invTratPedidoHtml(it) : ''}
       ${!it.travado ? '' : !justificado ? '<div style="font-size:12px;color:var(--text-3)">Escreva e salve a justificativa primeiro; a correção vem depois.</div>'
         : it.possui_serie ? `<div style="font-size:12px;color:var(--text-2)">Material com serial: a tratativa é serial por serial, na aba <b>Com serial</b> da correção (${Number(it.seriais_pendentes) || 0} pendente(s)). O serial que faltou e foi entregue sem lançar tem o botão <b>Saída não lançada</b>.</div>`
         : resto === 0 ? '' : `
@@ -20921,6 +21237,7 @@ function renderTratativaInv() {
         <select id="invTratTipo" class="form-input" onchange="invTratTrocarTipo()">${tipos.map(x => `<option value="${x}">${INV_TRAT_ROT[x]}</option>`).join('')}</select>
         <input id="invTratQtd" type="number" class="form-input" min="0" step="any" value="${sugerido || ''}" placeholder="Qtd.">
         <select id="invTratLanc" class="form-input" style="grid-column:span 2"></select>
+        <div id="invTratDestino" style="grid-column:span 2"></div>
         <input id="invTratObs" class="form-input" style="grid-column:span 2" maxlength="500" placeholder="Observação (opcional): nome, número, data...">
       </div>
       <div id="invTratAjuda" style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.5"></div>
@@ -20935,15 +21252,141 @@ function invTratTrocarTipo() {
   const tipo = document.getElementById('invTratTipo')?.value;
   const lanc = document.getElementById('invTratLanc');
   if (!tipo || !lanc) return;
-  const opcoes = INV_TRAT_LANC[tipo] || [];
+  const opcoes = invTratListas()[tipo] || [];
   lanc.innerHTML = opcoes.map(o => `<option>${escHtml(o)}</option>`).join('');
   lanc.style.display = opcoes.length ? '' : 'none';
-  document.getElementById('invTratAjuda').innerHTML = {
-    SAIDA_NAO_LANCADA: 'Libera o item por 4 horas, só para você e só nesta quantidade. Depois faça o lançamento na tela normal (ex.: o atendimento, com assinatura). Quem baixa o estoque é o lançamento.',
-    ENTRADA_NAO_LANCADA: 'Libera o item por 4 horas, só para você e só nesta quantidade. Depois faça a entrada na tela normal (NF, devolução, transferência...).',
-    PERDA: 'Sai do estoque agora como "Perda de inventário", com o valor do cadastro. Vai para o Painel Brasil, onde o responsável decide o desconto ou se a empresa assume.',
-    SOBRA: 'Entra no estoque agora como "Sobra de inventário". A sobra não compensa a falta de outro item.',
-  }[tipo] || '';
+  lanc.onchange = invTratTrocarLanc;
+  invTratTrocarLanc();
+}
+function invTratAjudaTexto(tipo, lanc) {
+  if (tipo === 'PERDA') return 'Sai do estoque agora como "Perda de inventário", com o valor do cadastro. Vai para o Painel Brasil, onde o responsável decide o desconto ou se a empresa assume. Use quando não se sabe para onde o material foi.';
+  if (tipo === 'SOBRA') return 'Entra no estoque agora como "Sobra de inventário". A sobra não compensa a falta de outro item.';
+  if (_invTratCli) return 'Libera o material por 1 hora, só para você e só nesta quantidade. Depois faça o lançamento na tela normal.';
+  return `Libera por <b>1 hora</b>, só para você, só esta quantidade e só este lançamento${INV_TRAT_DEST[lanc] ? ' para o destino escolhido' : ''}. ${escHtml(INV_TRAT_COMO[lanc] || '')} Qualquer outro lançamento do item continua travado. Se não souber para onde o material foi, use <b>Perda</b>.`;
+}
+const invTratColabRot = (c) => `${c.nome}${c.matricula ? ` (${c.matricula})` : ''}`;
+async function invTratTrocarLanc() {
+  const tipo = document.getElementById('invTratTipo')?.value;
+  const lanc = document.getElementById('invTratLanc')?.value || '';
+  const box = document.getElementById('invTratDestino');
+  const ajuda = document.getElementById('invTratAjuda');
+  if (!box) return;
+  if (ajuda) ajuda.innerHTML = invTratAjudaTexto(tipo, lanc);
+  const dest = !_invTratCli && INV_TRAT_LANC[tipo] ? INV_TRAT_DEST[lanc] : null;
+  if (!dest) { box.innerHTML = ''; return; }
+  const rot = `<div style="font-size:11px;font-weight:600;color:var(--text-2);margin-bottom:3px">${INV_TRAT_DEST_ROT[dest]}</div>`;
+  if (dest === 'NF') { box.innerHTML = rot + '<input id="invTratDestVal" class="form-input" maxlength="40" placeholder="Ex.: 12345">'; return; }
+  if (dest === 'COLABORADOR') {
+    if (!(_colaboradores || []).length) await carregarColaboradoresAtendimento();
+    const ativos = (_colaboradores || []).filter(c => String(c.status || '').toUpperCase() !== 'INATIVO');
+    box.innerHTML = rot + `<input id="invTratDestBusca" class="form-input" list="invTratDestLista" placeholder="Digite o nome ou a matrícula e escolha na lista" autocomplete="off">
+      <datalist id="invTratDestLista">${ativos.map(c => `<option value="${escHtml(invTratColabRot(c))}"></option>`).join('')}</datalist>`;
+    return;
+  }
+  if (dest === 'ARMAZEM') {
+    if (!(_armazens || []).length) await carregarArmazens();
+    const doInv = _invDetalheAberto?.inventario?.armazem_id;
+    box.innerHTML = rot + `<select id="invTratDestVal" class="form-input"><option value="">Selecione o armazém...</option>${(_armazens || []).filter(a => a.id !== doInv)
+      .map(a => `<option value="${escHtml(a.id)}">${escHtml(a.nome)}</option>`).join('')}</select>`;
+    return;
+  }
+  if (dest === 'FILIAL') {
+    if (!window._filiaisCache) { try { const rf = await api('/filiais'); window._filiaisCache = rf?.data || []; } catch {} }
+    box.innerHTML = rot + `<select id="invTratDestVal" class="form-input"><option value="">Selecione a filial...</option>${(window._filiaisCache || [])
+      .filter(f => f.slug !== GCA.unidade).map(f => `<option value="${escHtml(f.slug)}">${escHtml(f.nome || f.slug)}</option>`).join('')}</select>`;
+  }
+}
+// { id, nome } do destino escolhido; null = escolhido errado; { id: '' } = o lançamento não tem destino
+function invTratDestinoEscolhido(tipo, lanc) {
+  const dest = !_invTratCli && INV_TRAT_LANC[tipo] ? INV_TRAT_DEST[lanc] : null;
+  if (!dest) return { id: '', nome: '' };
+  if (dest === 'COLABORADOR') {
+    const v = document.getElementById('invTratDestBusca')?.value.trim() || '';
+    const c = (_colaboradores || []).find(x => invTratColabRot(x) === v);
+    return c ? { id: c.id, nome: invTratColabRot(c) } : null;
+  }
+  const el = document.getElementById('invTratDestVal');
+  const v = (el?.value || '').trim();
+  if (!v) return null;
+  return { id: v, nome: dest === 'NF' ? `NF ${v}` : (el.options?.[el.selectedIndex]?.text || v) };
+}
+function invTratPedidoHtml(it) {
+  const p = it.pedido_troca;
+  const caixa = (cor, txt) => `<div style="font-size:12px;border-left:3px solid ${cor};background:var(--bg);padding:6px 10px;border-radius:var(--radius-md);margin-bottom:8px">${txt}</div>`;
+  if (p?.status === 'PENDENTE') return caixa('var(--accent-text)', `<svg class=ic aria-hidden=true><use href=#i-hourglass></use></svg> Pedido de troca esperando aprovação: ${escHtml(p.motivo || '')}`);
+  if (p?.status === 'APROVADO') return caixa('var(--green)', `<svg class=ic aria-hidden=true><use href=#i-check></use></svg> Troca aprovada por ${escHtml(p.respondido_por || '')}${p.resposta ? ` (${escHtml(p.resposta)})` : ''}: escolha o novo lançamento abaixo.`);
+  const recusado = p?.status === 'RECUSADO' ? caixa('var(--red)', `Último pedido de troca recusado por ${escHtml(p.respondido_por || '')}: ${escHtml(p.resposta || '')}`) : '';
+  if (Number(it.trocas_tratativa) >= 1) {
+    return recusado + `<div style="font-size:11px;color:var(--text-3);margin-bottom:8px">A troca livre deste item já foi usada.
+      <a href="#" data-perm-btn="inventario_ajustar_divergencia" onclick="event.preventDefault();invTratPedirTroca()">Pedir liberação para trocar</a></div>`;
+  }
+  return recusado;
+}
+// Janela de texto (motivo da troca, pedido de liberação). Devolve o texto ou null.
+function invTratPedirTexto({ titulo, texto, botao, minimo }) {
+  return new Promise(resolve => {
+    document.getElementById('modalInvTratTexto')?.remove();
+    const el = document.createElement('div');
+    el.className = 'modal-overlay'; el.id = 'modalInvTratTexto'; el.style.zIndex = 10050;
+    el.innerHTML = `<div class="modal-box" style="max-width:460px;width:100%">
+      <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> ${escHtml(titulo)}</div><button class="modal-close" data-r="0">×</button></div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:13px;line-height:1.5">${escHtml(texto)}</div>
+        <textarea class="form-input" rows="3" id="invTratTextoVal" placeholder="Explique o motivo"></textarea>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-r="0">Voltar</button><button class="btn btn-primary" data-r="1">${escHtml(botao)}</button></div>
+    </div>`;
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-r]'); if (!b) return;
+      if (b.dataset.r === '0') { el.remove(); resolve(null); return; }
+      const v = el.querySelector('#invTratTextoVal').value.trim();
+      if (v.length < (minimo || 1)) { toast(`Explique o motivo (mínimo ${minimo} letras)`, 'warn'); return; }
+      el.remove(); resolve(v);
+    });
+    document.body.appendChild(el);
+    el.querySelector('#invTratTextoVal').focus();
+  });
+}
+// Aviso antes de liberar (10/12/2026): deixa claro que NÃO libera o item, só aquele lançamento
+const invTratSemAssinatura = (linhas) => (linhas || []).find(l => l.status === 'SEM_ASSINATURA') || null;
+function invTratAvisoLiberacao({ tipo, lancamento, quantidade, destino }) {
+  return new Promise(resolve => {
+    document.getElementById('modalInvTratAviso')?.remove();
+    const it = invTratItem();
+    const arm = _invTratCli ? 'o material do cliente' : (_invDetalheAberto?.inventario?.nome_armazem || 'o armazém');
+    const el = document.createElement('div');
+    el.className = 'modal-overlay'; el.id = 'modalInvTratAviso'; el.style.zIndex = 10050;
+    el.innerHTML = `<div class="modal-box" style="max-width:500px;width:100%">
+      <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-lock-open></use></svg> O que esta liberação permite</div><button class="modal-close" data-r="0">×</button></div>
+      <div class="modal-body" style="font-size:13px;line-height:1.6">
+        <p style="margin:0 0 8px"><b>${escHtml(it?.nome_item || '')}</b> continua travado. A liberação deixa passar <b>somente</b>:</p>
+        <ul style="margin:0 0 10px 18px;padding:0">
+          <li>o lançamento <b>${escHtml(lancamento)}</b>${destino?.nome ? ` para <b>${escHtml(destino.nome)}</b>` : ''};</li>
+          <li><b>${invNum(quantidade)}</b> un, ${tipo === 'SAIDA_NAO_LANCADA' ? 'saindo de' : 'entrando em'} ${escHtml(arm)};</li>
+          <li>feito <b>por você</b> (${escHtml(GCA.usuario?.nome || '')});</li>
+          <li>dentro de <b>1 hora</b>.</li>
+        </ul>
+        <p style="margin:0 0 8px;color:var(--red);font-weight:600">Não libera o item para outros atendimentos, ajustes ou pessoas.</p>
+        <p style="margin:0 0 8px">Se o lançamento não for feito em 1 hora, a liberação vence e o item volta a travar.</p>
+        ${lancamento === 'Atendimento' && !_invTratCli ? `<p style="margin:0 0 8px;font-weight:600">Depois do atendimento, ${escHtml(destino?.nome || 'o colaborador')} tem <b>24 horas para assinar</b>. Sem a assinatura no prazo, o item trava de novo e só libera quando a assinatura aparecer. Se o atendimento for cancelado, a divergência volta.</p>` : ''}
+        ${!_invTratCli && INV_TRAT_COMO[lancamento] ? `<p style="margin:0;color:var(--text-2)"><svg class=ic aria-hidden=true><use href=#i-info></use></svg> ${escHtml(INV_TRAT_COMO[lancamento])}</p>` : ''}
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-r="0">Voltar</button><button class="btn btn-primary" data-r="1">Entendi, liberar</button></div>
+    </div>`;
+    el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { el.remove(); resolve(b.dataset.r === '1'); } });
+    document.body.appendChild(el);
+  });
+}
+async function invTratEnviarPedidoTroca(motivo) {
+  const res = await api(`${invTratBase()}/itens/${_invTrat}/pedido-troca`, { method: 'POST', body: JSON.stringify({ motivo }) });
+  if (!res?.ok) { toast(res?.erro || 'Erro ao enviar o pedido', 'error'); return; }
+  toast('Pedido enviado. Quem tem "Aprovar troca de tratativa" recebe o aviso.', 'success', 7000);
+  await invTratRecarregar();
+}
+async function invTratPedirTroca() {
+  const motivo = await invTratPedirTexto({ titulo: 'Pedir liberação para trocar', botao: 'Enviar pedido', minimo: 10,
+    texto: 'A troca livre deste item já foi usada. Explique por que precisa trocar de novo: o pedido vai para quem tem a permissão "Aprovar troca de tratativa".' });
+  if (motivo) await invTratEnviarPedidoTroca(motivo);
 }
 async function salvarJustificativaInv() {
   const texto = document.getElementById('invTratJust').value.trim();
@@ -20953,14 +21396,31 @@ async function salvarJustificativaInv() {
   toast('Justificativa salva', 'success');
   await invTratRecarregar();
 }
-async function lancarTratativaInv() {
+async function lancarTratativaInv(extra = {}) {
   const tipo = document.getElementById('invTratTipo').value;
   const quantidade = Number(String(document.getElementById('invTratQtd').value).replace(',', '.'));
-  const lancamento = INV_TRAT_LANC[tipo] ? document.getElementById('invTratLanc').value : '';
+  const lancamento = invTratListas()[tipo] ? document.getElementById('invTratLanc').value : '';
   const observacao = document.getElementById('invTratObs').value.trim();
   if (!(quantidade > 0)) { toast('Informe a quantidade', 'warn'); return; }
+  const destino = invTratDestinoEscolhido(tipo, lancamento);
+  if (!destino) { toast(`Escolha: ${INV_TRAT_DEST_ROT[INV_TRAT_DEST[lancamento]] || 'o destino'}`, 'warn'); return; }
   if ((tipo === 'PERDA' || tipo === 'SOBRA') && !confirm(`${INV_TRAT_ROT[tipo]}: ${invNum(quantidade)}.\n\nIsso ${tipo === 'PERDA' ? 'tira do' : 'coloca no'} estoque agora. Confirma?`)) return;
-  const res = await api(`${invTratBase()}/itens/${_invTrat}/tratativa`, { method: 'POST', body: JSON.stringify({ tipo, quantidade, lancamento, observacao }) });
+  if (tipo.endsWith('NAO_LANCADA') && !extra.confirmado && !(await invTratAvisoLiberacao({ tipo, lancamento, quantidade, destino }))) return;
+  const corpo = { tipo, quantidade, lancamento, observacao, destino_id: destino.id || '', ...(extra.troca_motivo ? { troca_motivo: extra.troca_motivo } : {}) };
+  const res = await api(`${invTratBase()}/itens/${_invTrat}/tratativa`, { method: 'POST', body: JSON.stringify(corpo) });
+  // Troca da tratativa (10/12/2026): a 1ª pede só o motivo; da 2ª em diante, pedido de liberação
+  if (res?.codigo === 'TROCA_PRECISA_MOTIVO') {
+    const motivo = await invTratPedirTexto({ titulo: 'Troca da tratativa', botao: 'Trocar', minimo: 10,
+      texto: `${res.erro}${res.primeira ? ' Esta é a troca livre deste item; uma próxima troca vai precisar de aprovação.' : ''}` });
+    if (motivo) return lancarTratativaInv({ confirmado: true, troca_motivo: motivo });
+    return;
+  }
+  if (res?.codigo === 'TROCA_PRECISA_APROVACAO') {
+    if (res.pedido_pendente) { toast(res.erro, 'warn', 8000); return; }
+    const motivo = await invTratPedirTexto({ titulo: 'Pedir liberação para trocar', botao: 'Enviar pedido', minimo: 10, texto: res.erro });
+    if (motivo) await invTratEnviarPedidoTroca(motivo);
+    return;
+  }
   if (!res?.ok) { toast(res?.erro || 'Erro ao lançar', 'error'); return; }
   if (res.liberado) toast(res.mensagem, 'success', 9000);
   else toast(res.concluida ? 'Tratativa concluída: o item foi destravado' : 'Lançado', 'success');
@@ -21338,9 +21798,7 @@ function ivenRenderDetalhe() {
       <td>${diverg}</td>
       <td>${seriais}</td>
       <td style="font-size:11px;color:var(--text-3)">${escHtml(it.nome_contador || '—')}</td>
-      <td style="white-space:nowrap">${fechado && it.divergencia && !it.corrigido ? (it.divergencia_reclassificada
-        ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="ivenReclassificar('${escJs(it.id)}', true)">Desfazer</button>`
-        : `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="ivenReclassificar('${escJs(it.id)}', false)">Não é divergência</button>`) : ''}</td>
+      <td style="white-space:nowrap"></td>
     </tr>`;
   }).join('');
   aplicarPermissoesMenu();
@@ -24153,6 +24611,7 @@ const PERMISSOES_SCHEMA = {
     inventario_liberar_atraso:'Liberar inventário atrasado',
     inventario_avulso:'Abrir inventário avulso (a qualquer momento)',
     inventario_ajustar_divergencia:'Tratar divergência do inventário (justificativa e tratativa)',
+    aprovar_troca_tratativa:'Aprovar troca de tratativa (da 2ª troca em diante; tela Pedidos de troca)',
     inventario_liberar_movimentacao:'Liberar movimentação durante o inventário'
   }},
   logistica: { label:'Logística', icon:'<svg class=ic aria-hidden=true><use href=#i-truck></use></svg>', itens:{
@@ -41419,6 +41878,10 @@ const NOTIF_TIPOS = {
   DESCONTO_GERADO:       { icone: 'wallet',         cor: 'red' },
   INVENTARIO_DIVERGENCIA: { icone: 'lock',          cor: 'yel' },   // tratativa da divergência (30/11/2026)
   INVENTARIO_TRATATIVA_ATRASADA: { icone: 'lock',   cor: 'red' },
+  TRATATIVA_TROCA_PEDIDO:   { icone: 'repeat',      cor: 'yel' },   // 10/12/2026
+  TRATATIVA_TROCA_RESPOSTA: { icone: 'repeat',      cor: 'acc' },
+  TRANSFERENCIA_ARMAZEM_RECEBER: { icone: 'truck',  cor: 'acc' },
+  TRATATIVA_ASSINATURA: { icone: 'file-pen-line',   cor: 'yel' },
 };
 const NOTIF_DA_LOGISTICA = ['VOU_VIAJAR', 'VIAGENS_AVISADAS_HOJE', 'CARGAS_AGUARDANDO'];
 const notifIcone = (nome) => `<svg class=ic aria-hidden=true><use href=#i-${nome}></use></svg>`;
@@ -41725,6 +42188,84 @@ function notifRender() {
 function notifAbrirAtencao(i) { const a = NOTIF.atencao[i]; if (a) notifAbrir(a); }
 function notifAbrirHistorico(i) { const n = NOTIF.historico[i]; if (n) notifAbrir(n); }
 
+// ── PEDIDOS DE TROCA DA TRATATIVA (10/12/2026) ──
+// Quem tem "aprovar_troca_tratativa" vê os pedidos da filial com o histórico de tentativas do item
+// (cada lançamento já escolhido, de quem e como terminou) e aprova ou recusa. Quem pediu não aprova o próprio.
+let _ptrLista = [];
+const PTR_SIT = { PENDENTE: ['ambar', 'Esperando resposta', 'clock-3'], APROVADO: ['verde', 'Aprovado — falta escolher', 'check'],
+  USADO: ['azul', 'Aprovado e usado', 'check'], RECUSADO: ['vermelho', 'Recusado', 'x'] };
+async function ptrCarregar() {
+  const box = document.getElementById('ptrLista');
+  if (!box) return;
+  box.innerHTML = '<div class="spinner" style="margin:20px auto"></div>';
+  const sit = document.getElementById('ptrSituacao')?.value || 'PENDENTE';
+  const res = await api(`/inventario/pedidos-troca?situacao=${encodeURIComponent(sit)}`);
+  if (!res?.ok) { box.innerHTML = `<div class="empty-state" style="padding:20px"><div class="es-title">${escHtml(res?.erro || 'Erro ao carregar os pedidos')}</div></div>`; return; }
+  _ptrLista = res.data || [];
+  ptrRender();
+}
+function ptrRender() {
+  const box = document.getElementById('ptrLista');
+  if (!box) return;
+  if (!_ptrLista.length) {
+    box.innerHTML = `<div class="empty-state" style="padding:20px"><div class="es-title">${document.getElementById('ptrSituacao')?.value === 'TODOS' ? 'Nenhum pedido de troca ainda' : 'Nenhum pedido esperando resposta'}</div></div>`;
+    return;
+  }
+  const eu = String(GCA.usuario?.id || GCA.usuario?.username || '');
+  box.innerHTML = _ptrLista.map(p => {
+    const it = p.item || {};
+    const dif = Number(it.saldo_contado ?? 0) - Number(it.saldo_na_contagem ?? 0);
+    const [m, r, i] = PTR_SIT[p.status] || ['cinza', p.status, 'clipboard-list'];
+    const meu = p.solicitante_id && p.solicitante_id === eu;
+    const tent = p.tentativas || [];
+    return `<div class="card" data-pedido-id="${escHtml(p.id)}" style="margin-bottom:12px;padding:12px 14px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:700;color:var(--text-1)">${escHtml(p.nome_item || p.item_id)}</div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:2px">${escHtml(p.nome_armazem || '')}${p.inventario?.ano_mes ? ` · inventário ${pbMesTxt(p.inventario.ano_mes)}` : ''} · sistema ${invNum(it.saldo_na_contagem)} × contado ${invNum(it.saldo_contado)} (${dif > 0 ? '+' : ''}${invNum(dif)}) · ${Number(it.trocas_tratativa) || 0} troca(s) já feita(s)</div>
+        </div>
+        ${gcaSit(r, m, i)}
+      </div>
+      <div style="margin-top:10px;font-size:12px;background:var(--bg);border-radius:var(--radius-sm);padding:8px 10px">
+        <div style="font-size:11px;color:var(--text-3)">Pedido de ${escHtml(p.solicitante || '—')} em ${pbDataHora(p.criado_em)}</div>${escHtml(p.motivo || '')}</div>
+      ${it.tratativa_justificativa ? `<div style="margin-top:6px;font-size:11px;color:var(--text-2)"><span style="color:var(--text-3)">Justificativa da divergência${it.justificado_por ? ` (${escHtml(it.justificado_por)})` : ''}:</span> ${escHtml(it.tratativa_justificativa)}</div>` : ''}
+      <div style="margin-top:10px">
+        <div class="tfl-secao" style="margin-bottom:4px">Tentativas anteriores (${tent.length})</div>
+        ${tent.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Quando</th><th>Lançamento</th><th>Destino</th><th style="text-align:center">Qtd.</th><th>Como terminou</th><th>Quem</th></tr></thead><tbody>
+          ${tent.map(l => `<tr><td style="font-size:11px">${pbDataHora(l.criado_em)}</td>
+            <td style="font-size:11px">${escHtml(INV_TRAT_ROT[l.tipo] || l.tipo)}${l.lancamento ? `<div style="color:var(--text-3)">${escHtml(l.lancamento)}</div>` : ''}${l.troca ? `<div style="color:var(--accent-text);font-weight:700">troca${l.troca_motivo ? `: ${escHtml(l.troca_motivo)}` : ''}</div>` : ''}</td>
+            <td style="font-size:11px">${escHtml(l.destino_nome || '—')}</td>
+            <td style="text-align:center;font-size:11px">${invNum(l.quantidade_usada)} de ${invNum(l.quantidade)}</td>
+            <td style="font-size:11px">${escHtml(INV_TRAT_SIT[l.status] || l.status)}</td>
+            <td style="font-size:11px">${escHtml(l.usuario || '—')}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div style="font-size:11px;color:var(--text-3)">Nenhuma.</div>'}
+      </div>
+      ${p.status === 'PENDENTE' ? (meu
+        ? `<div style="margin-top:10px;font-size:11px;color:var(--text-3)">Pedido seu: outra pessoa com a permissão precisa responder.</div>`
+        : `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+            <textarea id="ptrResp_${escHtml(p.id)}" class="form-input" rows="1" maxlength="500" style="flex:1;min-width:220px;resize:vertical" placeholder="Resposta (obrigatória para recusar)"></textarea>
+            <button class="btn btn-ghost" style="color:var(--red)" onclick="ptrResponder('${escJs(p.id)}', false, this)"><svg class=ic aria-hidden=true><use href=#i-x></use></svg> Recusar</button>
+            <button class="btn btn-primary" onclick="ptrResponder('${escJs(p.id)}', true, this)"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Aprovar</button>
+          </div>`)
+        : p.respondido_por ? `<div style="margin-top:10px;font-size:11px;color:var(--text-2)">${p.status === 'RECUSADO' ? 'Recusado' : 'Aprovado'} por <b>${escHtml(p.respondido_por)}</b> em ${pbDataHora(p.respondido_em)}${p.resposta ? `: ${escHtml(p.resposta)}` : ''}${p.usado_em ? ` · troca feita em ${pbDataHora(p.usado_em)}` : ''}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+async function ptrResponder(id, aprovar, btn) {
+  if (window._processing_ptr) return;
+  const resposta = (document.getElementById(`ptrResp_${id}`)?.value || '').trim();
+  if (!aprovar && resposta.length < 5) { toast('Diga por que está recusando', 'warn'); document.getElementById(`ptrResp_${id}`)?.focus(); return; }
+  if (aprovar && !confirm('Aprovar a troca? A pessoa vai poder escolher um novo lançamento para este item (uma vez).')) return;
+  window._processing_ptr = true;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api(`/inventario/pedidos-troca/${encodeURIComponent(id)}/responder`, { method: 'POST', body: JSON.stringify({ aprovar, resposta }) });
+    if (!res?.ok) { toast(res?.erro || 'Erro ao responder', 'error', 6000); return; }
+    toast(aprovar ? 'Troca aprovada: a pessoa já pode escolher o novo lançamento' : 'Pedido recusado', 'success', 6000);
+    ptrCarregar();
+  } finally { window._processing_ptr = false; if (btn) btn.disabled = false; }
+}
+
 // ── Abrir o que o aviso aponta ──
 function notifAbrir(n) {
   notifFecharPainel();
@@ -41759,6 +42300,20 @@ function notifAbrir(n) {
     if (!temPermissao('inventario_ver_historico')) return;
     showView('inventario', document.querySelector('.nav-item[data-view="inventario"]'));
     if (n.tipo === 'INVENTARIO_DIVERGENCIA' && n.ref_id) abrirDetalheInventario(n.ref_id);
+  } else if (n.tipo === 'TRATATIVA_TROCA_PEDIDO') {
+    if (!temPermissao('aprovar_troca_tratativa')) return;
+    const sel = document.getElementById('ptrSituacao'); if (sel) sel.value = 'PENDENTE';
+    showView('pedidos-troca', document.querySelector('.nav-item[data-view="pedidos-troca"]'));
+    if (n.ref_id) notifDestacarLinha('#ptrLista [data-pedido-id="' + CSS.escape(n.ref_id) + '"]');
+  } else if (n.tipo === 'TRATATIVA_TROCA_RESPOSTA' || n.tipo === 'TRATATIVA_ASSINATURA') {
+    if (!temPermissao('inventario_ver_historico')) return;
+    showView('inventario', document.querySelector('.nav-item[data-view="inventario"]'));
+    if (n.ref_id) abrirDetalheInventario(n.ref_id);
+  } else if (n.tipo === 'TRANSFERENCIA_ARMAZEM_RECEBER') {
+    if (!temPermissao('transferencia')) return;
+    showView('transferencia', document.querySelector('.nav-item[data-view="transferencia"]'));
+    if (document.getElementById('trfTabFil')?.classList.contains('active')) trfMudarAba('armazens');
+    if (n.ref_id) traAbrirDetalhe(n.ref_id);
   }
 }
 async function notifDestacarLinha(seletor) {
