@@ -647,6 +647,8 @@ table{width:100%;border-collapse:collapse;}
 thead th{padding:9px 18px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border);white-space:nowrap;}
 tbody td{padding:11px 18px;font-size:12px;color:var(--text-2);border-bottom:1px solid var(--border);white-space:nowrap;}
 tbody tr:last-child td{border-bottom:none;}
+/* Inventário do cliente (11/12/2026): nome longo de material ou de usuário quebra linha em vez de passar da borda do modal */
+#modalIvenDetalhe tbody td,#modalIvenCorrecao tbody td,#modalInvTratativa tbody td{white-space:normal;}
 tbody tr:hover td{background:var(--bg-hover);}
 .td-main{color:var(--text-1)!important;font-weight:500;}
 .td-mono{font-family:var(--font-mono);font-size:11px;}
@@ -5057,19 +5059,19 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
         </div>
 
         <!-- Painel de Devolução (integrado) -->
-        <div id="cmDevPanel" style="display:none;max-width:640px">
+        <div id="cmDevPanel" style="display:none;max-width:1040px">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
             <button class="btn btn-ghost" onclick="cmFecharDevolucao()">← Voltar</button>
             <div>
               <div style="font-size:16px;font-weight:700;color:var(--text-1)"><svg class=ic aria-hidden=true><use href=#i-undo-2></use></svg> Devolução de Medidores</div>
-              <div style="font-size:12px;color:var(--text-3)">Bipe os seriais para retornar ao estoque</div>
+              <div style="font-size:12px;color:var(--text-3)">Escolha a equipe que está devolvendo e bipe os seriais. Cada devolução gera uma ficha em PDF.</div>
             </div>
           </div>
           <div class="card">
             <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
               <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px">
                 <div class="form-group" style="margin:0">
-                  <label class="form-label">Equipe (opcional)</label>
+                  <label class="form-label">Equipe que está devolvendo <span style="color:var(--red)">*</span></label>
                   <div style="position:relative">
                     <input id="devEnelEquipeBusca" class="form-input" placeholder="Nome/prefixo da equipe..." autocomplete="off"
                       oninput="devEnelFiltrarEquipe()" onblur="setTimeout(()=>document.getElementById('devEnelEquipeSug').classList.add('hidden'),200)">
@@ -5085,17 +5087,34 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
               </div>
               <div>
                 <div style="font-size:11px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Seriais bipados <span id="devEnelCount" style="color:var(--accent-text)">(0)</span></div>
-                <div id="devEnelListaSeriais" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:12px;min-height:72px;display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start">
-                  <div style="color:var(--text-3);font-size:12px;width:100%;text-align:center;padding:8px 0">Nenhum serial ainda</div>
-                </div>
+                <div id="devEnelListaSeriais" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px;min-height:72px;display:flex;flex-direction:column;gap:6px"></div>
+              </div>
+              <div id="devEnelObsBox" class="form-group" style="margin:0;display:none">
+                <label class="form-label">Observação <span style="color:var(--red)">*</span> <span style="font-weight:400;color:var(--text-3)">(obrigatória: há medidor que estava com outra equipe)</span></label>
+                <textarea id="devEnelObs" class="form-input" rows="2" maxlength="1000" placeholder="Ex.: a equipe X entregou o medidor para a equipe Y no campo"></textarea>
               </div>
               <div id="msgDevEnel" style="text-align:center;font-size:12px;min-height:16px;color:var(--red)"></div>
+              <div id="devEnelFicha" style="display:none"></div>
               <div style="display:flex;gap:8px">
                 <button class="btn btn-primary" style="flex:1;justify-content:center;background:var(--green);border-color:var(--green)" onclick="devEnelConfirmar()"><svg class=ic aria-hidden=true><use href=#i-undo-2></use></svg> Confirmar Devolução</button>
                 <button class="btn btn-ghost" onclick="devEnelLimpar()">Limpar</button>
               </div>
             </div>
           </div>
+          <div class="card" style="margin-top:16px">
+            <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:14px;font-weight:700;color:var(--text-1)"><svg class=ic aria-hidden=true><use href=#i-file-text></use></svg> Fichas de devolução</div>
+              <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
+                <div class="form-group" style="margin:0"><label class="form-label">De</label><input type="date" id="devEnelHistDe" class="form-input" style="width:150px"></div>
+                <div class="form-group" style="margin:0"><label class="form-label">Até</label><input type="date" id="devEnelHistAte" class="form-input" style="width:150px"></div>
+                <div class="form-group" style="margin:0"><label class="form-label">Equipe</label><input id="devEnelHistEquipe" class="form-input" style="width:150px" placeholder="Todas"></div>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);padding-bottom:9px"><input type="checkbox" id="devEnelHistDiv"> Só de outra equipe</label>
+                <button class="btn btn-secondary" onclick="devEnelHist()"><svg class=ic aria-hidden=true><use href=#i-search></use></svg> Buscar</button>
+              </div>
+              <div id="devEnelHistLista" style="overflow-x:auto"></div>
+            </div>
+          </div>
+        </div>
         </div>
 
         <div id="cmConteudo" style="display:none">
@@ -21108,7 +21127,8 @@ const INV_TRAT_LANC = {
 const INV_TRAT_DEST = { 'Atendimento': 'COLABORADOR', 'Transferência entre armazéns': 'ARMAZEM',
   'Transferência entre filiais': 'FILIAL', 'Entrada de NF': 'NF', 'Devolução de colaborador': 'COLABORADOR',
   'Transferência recebida de armazém': 'ARMAZEM', 'Transferência recebida de filial': 'FILIAL' };
-const INV_TRAT_DEST_ROT = { COLABORADOR: 'Quem recebeu (ou devolveu) o material', ARMAZEM: 'Armazém', FILIAL: 'Filial', NF: 'Número da nota fiscal' };
+const INV_TRAT_DEST_ROT = { COLABORADOR: 'Quem recebeu (ou devolveu) o material', ARMAZEM: 'Armazém', FILIAL: 'Filial', NF: 'Número da nota fiscal',
+  EQUIPE: 'Equipe', PARCEIRA: 'Nome da parceira' };
 // Como fazer o lançamento depois de liberar
 const INV_TRAT_COMO = {
   'Atendimento': 'Faça o atendimento para esta pessoa. O item libera na hora, mas a pessoa tem 24 h para assinar; sem a assinatura, o item trava de novo até a assinatura aparecer.',
@@ -21122,12 +21142,26 @@ const INV_TRAT_COMO = {
   'Transferência recebida de filial': 'Receba a transferência que veio desta filial.',
   'Recuperação': 'Faça a recuperação pela tela de Recuperados.',
 };
-// Material do cliente: a lista antiga (sem "Outro") até a revisão do inventário ENEL
+// Material do cliente (11/12/2026, lista aprovada pelo usuário): igual ao servidor
+// (services/tratativa_cliente.js → LANCAMENTOS_CLI). Ajuste de inventário e "outro" não fecham tratativa.
 const INV_TRAT_LANC_CLI = {
-  SAIDA_NAO_LANCADA: ['Atendimento', 'Saída (aba Saída)', 'Transferência entre armazéns', 'Transferência entre filiais', 'Laudo / descarte NR10'],
-  ENTRADA_NAO_LANCADA: ['Entrada de NF', 'Devolução de colaborador', 'Transferência recebida', 'Recuperação'],
+  SAIDA_NAO_LANCADA: ['Atendimento à equipe', 'Transferência para parceira'],
+  ENTRADA_NAO_LANCADA: ['Recebimento do fornecedor', 'Devolução de equipe', 'Transferência de parceira'],
+};
+const INV_TRAT_DEST_CLI = { 'Atendimento à equipe': 'EQUIPE', 'Transferência para parceira': 'PARCEIRA',
+  'Recebimento do fornecedor': 'NF', 'Devolução de equipe': 'EQUIPE', 'Transferência de parceira': 'PARCEIRA' };
+const INV_TRAT_COMO_CLI = {
+  'Atendimento à equipe': 'Faça o atendimento para esta equipe. Se o atendimento for cancelado, a divergência volta.',
+  'Transferência para parceira': 'Na Saída, motivo "Transferência", destino a parceira.',
+  'Recebimento do fornecedor': 'Na Entrada, motivo "Recebimento do fornecedor" (ponha a NF na observação).',
+  'Devolução de equipe': 'Registre a devolução desta equipe: medidor em Controle de Medidores → Devolução; sem serial em Controle de Materiais → Devolver ao estoque.',
+  'Transferência de parceira': 'Na Entrada, motivo "Transferência de parceira".',
 };
 const invTratListas = () => (_invTratCli ? INV_TRAT_LANC_CLI : INV_TRAT_LANC);
+// Destino que o lançamento pede (colaborador, armazém, filial, NF; no cliente: equipe, parceira, NF)
+const invTratDestDe = (tipo, lanc) => _invTratCli ? (INV_TRAT_LANC_CLI[tipo] ? INV_TRAT_DEST_CLI[lanc] || null : null)
+  : (INV_TRAT_LANC[tipo] ? INV_TRAT_DEST[lanc] || null : null);
+const invTratComo = (lanc) => (_invTratCli ? INV_TRAT_COMO_CLI : INV_TRAT_COMO)[lanc] || '';
 const INV_TRAT_SIT = { ABERTA: 'liberado para lançar', USADA: 'lançado', FEITA: 'lançado pelo GCA', CANCELADA: 'cancelado', EXPIRADA: 'expirou',
   AGUARDANDO_ACEITE: 'esperando o destino receber', AGUARDANDO_ASSINATURA: 'lançado; falta a assinatura',
   SEM_ASSINATURA: 'TRAVADO: a assinatura não veio em 24 h' };
@@ -21139,7 +21173,8 @@ function invTratAssinarAte(l) {
   const min = Math.ceil(ms / 60000), h = Math.floor(min / 60), m = min % 60;
   return `<span style="color:${ms < 4 * 3600e3 ? 'var(--red)' : 'var(--yellow)'};font-weight:700">assinar até ${quando} (faltam ${h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`})</span>`;
 }
-const INV_TRAT_REF = { ATENDIMENTO: 'Atendimento', MOVIMENTACAO: 'Movimentação', TRANSF_ARMAZEM: 'Transferência', TRANSF_FILIAL: 'Transferência entre filiais', DEVOLUCAO: 'Devolução' };
+const INV_TRAT_REF = { ATENDIMENTO: 'Atendimento', MOVIMENTACAO: 'Movimentação', TRANSF_ARMAZEM: 'Transferência', TRANSF_FILIAL: 'Transferência entre filiais', DEVOLUCAO: 'Devolução',
+  ATENDIMENTO_ENEL: 'Atendimento', ENTRADA_ENEL: 'Entrada', SAIDA_ENEL: 'Saída', DEVOLUCAO_ENEL: 'Devolução' };
 function invTratExpira(l) {
   const ms = new Date(l.expira_em).getTime() - Date.now();
   if (!(ms > 0)) return 'expirou';
@@ -21164,7 +21199,7 @@ function invTratItem() {
   return { id: m.id, nome_item: m.descricao, saldo_na_contagem: m.referencia, saldo_contado: m.contado, diferenca_restante: m.diferenca_restante,
     travado: m.travado || (m.possui_serie && ['PENDENTE', 'EM_TRATATIVA'].includes(m.status)), possui_serie: m.possui_serie, seriais_pendentes: m.seriais_pendentes,
     tratativa_status: m.status, tratativa_justificativa: m.justificativa, justificado_por: m.justificado_por, justificado_em: m.justificado_em,
-    tratativa_prazo: m.prazo, tratativas: m.linhas || [] };
+    tratativa_prazo: m.prazo, tratativas: m.linhas || [], trocas_tratativa: m.trocas_tratativa, pedido_troca: m.pedido_troca };
 }
 const invTratBase = () => _invTratCli ? `/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}` : `/inventario/${_invDetalheAberto.id}`;
 function abrirTratativaCli(itemId) { _invTratCli = true; _invTrat = itemId; renderTratativaInv(); document.getElementById('modalInvTratativa').classList.remove('hidden'); }
@@ -21229,7 +21264,7 @@ function renderTratativaInv() {
           </div>
           ${l.status === 'ABERTA' ? `<button class="row-action" data-perm-btn="inventario_ajustar_divergencia" onclick="cancelarLinhaTratativaInv('${escJs(l.id)}')">Cancelar</button>` : ''}
         </div>`).join('')}</div>` : ''}
-      ${!_invTratCli && it.travado && !invTratSemAssinatura(linhas) ? invTratPedidoHtml(it) : ''}
+      ${it.travado && !invTratSemAssinatura(linhas) ? invTratPedidoHtml(it) : ''}
       ${!it.travado ? '' : !justificado ? '<div style="font-size:12px;color:var(--text-3)">Escreva e salve a justificativa primeiro; a correção vem depois.</div>'
         : it.possui_serie ? `<div style="font-size:12px;color:var(--text-2)">Material com serial: a tratativa é serial por serial, na aba <b>Com serial</b> da correção (${Number(it.seriais_pendentes) || 0} pendente(s)). O serial que faltou e foi entregue sem lançar tem o botão <b>Saída não lançada</b>.</div>`
         : resto === 0 ? '' : `
@@ -21261,10 +21296,10 @@ function invTratTrocarTipo() {
 function invTratAjudaTexto(tipo, lanc) {
   if (tipo === 'PERDA') return 'Sai do estoque agora como "Perda de inventário", com o valor do cadastro. Vai para o Painel Brasil, onde o responsável decide o desconto ou se a empresa assume. Use quando não se sabe para onde o material foi.';
   if (tipo === 'SOBRA') return 'Entra no estoque agora como "Sobra de inventário". A sobra não compensa a falta de outro item.';
-  if (_invTratCli) return 'Libera o material por 1 hora, só para você e só nesta quantidade. Depois faça o lançamento na tela normal.';
-  return `Libera por <b>1 hora</b>, só para você, só esta quantidade e só este lançamento${INV_TRAT_DEST[lanc] ? ' para o destino escolhido' : ''}. ${escHtml(INV_TRAT_COMO[lanc] || '')} Qualquer outro lançamento do item continua travado. Se não souber para onde o material foi, use <b>Perda</b>.`;
+  return `Libera por <b>1 hora</b>, só para você, só esta quantidade e só este lançamento${invTratDestDe(tipo, lanc) ? ' para o destino escolhido' : ''}. ${escHtml(invTratComo(lanc))} Qualquer outro lançamento ${_invTratCli ? 'deste material' : 'do item'} continua travado. Se não souber para onde o material foi, use <b>Perda</b>.`;
 }
 const invTratColabRot = (c) => `${c.nome}${c.matricula ? ` (${c.matricula})` : ''}`;
+const invTratEquipeRot = (e) => { const nm = e.nomeEquipe || e.nome_equipe || ''; return e.prefixo && e.prefixo !== nm ? `${nm} (${e.prefixo})` : nm; };
 async function invTratTrocarLanc() {
   const tipo = document.getElementById('invTratTipo')?.value;
   const lanc = document.getElementById('invTratLanc')?.value || '';
@@ -21272,10 +21307,18 @@ async function invTratTrocarLanc() {
   const ajuda = document.getElementById('invTratAjuda');
   if (!box) return;
   if (ajuda) ajuda.innerHTML = invTratAjudaTexto(tipo, lanc);
-  const dest = !_invTratCli && INV_TRAT_LANC[tipo] ? INV_TRAT_DEST[lanc] : null;
+  const dest = invTratDestDe(tipo, lanc);
   if (!dest) { box.innerHTML = ''; return; }
   const rot = `<div style="font-size:11px;font-weight:600;color:var(--text-2);margin-bottom:3px">${INV_TRAT_DEST_ROT[dest]}</div>`;
   if (dest === 'NF') { box.innerHTML = rot + '<input id="invTratDestVal" class="form-input" maxlength="40" placeholder="Ex.: 12345">'; return; }
+  if (dest === 'PARCEIRA') { box.innerHTML = rot + '<input id="invTratDestVal" class="form-input" maxlength="80" placeholder="Nome da empresa parceira">'; return; }
+  if (dest === 'EQUIPE') {
+    if (!(_equipes || []).length) await carregarEquipes();
+    box.innerHTML = rot + `<input id="invTratDestBusca" class="form-input" list="invTratDestLista" placeholder="Digite o nome ou o prefixo e escolha na lista" autocomplete="off">
+      <datalist id="invTratDestLista">${(_equipes || []).filter(e => String(e.status || 'ativo').toLowerCase() !== 'inativo')
+        .map(e => `<option value="${escHtml(invTratEquipeRot(e))}"></option>`).join('')}</datalist>`;
+    return;
+  }
   if (dest === 'COLABORADOR') {
     if (!(_colaboradores || []).length) await carregarColaboradoresAtendimento();
     const ativos = (_colaboradores || []).filter(c => String(c.status || '').toUpperCase() !== 'INATIVO');
@@ -21298,8 +21341,17 @@ async function invTratTrocarLanc() {
 }
 // { id, nome } do destino escolhido; null = escolhido errado; { id: '' } = o lançamento não tem destino
 function invTratDestinoEscolhido(tipo, lanc) {
-  const dest = !_invTratCli && INV_TRAT_LANC[tipo] ? INV_TRAT_DEST[lanc] : null;
+  const dest = invTratDestDe(tipo, lanc);
   if (!dest) return { id: '', nome: '' };
+  if (dest === 'EQUIPE') {
+    const v = document.getElementById('invTratDestBusca')?.value.trim() || '';
+    const e = (_equipes || []).find(x => invTratEquipeRot(x) === v);
+    return e ? { id: e.id, nome: e.nomeEquipe || e.nome_equipe || '' } : null;
+  }
+  if (dest === 'PARCEIRA') {
+    const v = (document.getElementById('invTratDestVal')?.value || '').trim();
+    return v.length >= 3 ? { id: v, nome: v } : null;
+  }
   if (dest === 'COLABORADOR') {
     const v = document.getElementById('invTratDestBusca')?.value.trim() || '';
     const c = (_colaboradores || []).find(x => invTratColabRot(x) === v);
@@ -21362,14 +21414,15 @@ function invTratAvisoLiberacao({ tipo, lancamento, quantidade, destino }) {
         <p style="margin:0 0 8px"><b>${escHtml(it?.nome_item || '')}</b> continua travado. A liberação deixa passar <b>somente</b>:</p>
         <ul style="margin:0 0 10px 18px;padding:0">
           <li>o lançamento <b>${escHtml(lancamento)}</b>${destino?.nome ? ` para <b>${escHtml(destino.nome)}</b>` : ''};</li>
-          <li><b>${invNum(quantidade)}</b> un, ${tipo === 'SAIDA_NAO_LANCADA' ? 'saindo de' : 'entrando em'} ${escHtml(arm)};</li>
+          <li><b>${invNum(quantidade)}</b> un, ${_invTratCli ? (tipo === 'SAIDA_NAO_LANCADA' ? 'saindo do estoque do cliente' : 'entrando no estoque do cliente') : `${tipo === 'SAIDA_NAO_LANCADA' ? 'saindo de' : 'entrando em'} ${escHtml(arm)}`};</li>
           <li>feito <b>por você</b> (${escHtml(GCA.usuario?.nome || '')});</li>
           <li>dentro de <b>1 hora</b>.</li>
         </ul>
         <p style="margin:0 0 8px;color:var(--red);font-weight:600">Não libera o item para outros atendimentos, ajustes ou pessoas.</p>
         <p style="margin:0 0 8px">Se o lançamento não for feito em 1 hora, a liberação vence e o item volta a travar.</p>
         ${lancamento === 'Atendimento' && !_invTratCli ? `<p style="margin:0 0 8px;font-weight:600">Depois do atendimento, ${escHtml(destino?.nome || 'o colaborador')} tem <b>24 horas para assinar</b>. Sem a assinatura no prazo, o item trava de novo e só libera quando a assinatura aparecer. Se o atendimento for cancelado, a divergência volta.</p>` : ''}
-        ${!_invTratCli && INV_TRAT_COMO[lancamento] ? `<p style="margin:0;color:var(--text-2)"><svg class=ic aria-hidden=true><use href=#i-info></use></svg> ${escHtml(INV_TRAT_COMO[lancamento])}</p>` : ''}
+        ${_invTratCli ? '<p style="margin:0 0 8px;font-weight:600">Se o lançamento for cancelado depois, a divergência volta.</p>' : ''}
+        ${invTratComo(lancamento) ? `<p style="margin:0;color:var(--text-2)"><svg class=ic aria-hidden=true><use href=#i-info></use></svg> ${escHtml(invTratComo(lancamento))}</p>` : ''}
       </div>
       <div class="modal-footer"><button class="btn btn-secondary" data-r="0">Voltar</button><button class="btn btn-primary" data-r="1">Entendi, liberar</button></div>
     </div>`;
@@ -21403,7 +21456,7 @@ async function lancarTratativaInv(extra = {}) {
   const observacao = document.getElementById('invTratObs').value.trim();
   if (!(quantidade > 0)) { toast('Informe a quantidade', 'warn'); return; }
   const destino = invTratDestinoEscolhido(tipo, lancamento);
-  if (!destino) { toast(`Escolha: ${INV_TRAT_DEST_ROT[INV_TRAT_DEST[lancamento]] || 'o destino'}`, 'warn'); return; }
+  if (!destino) { toast(`Escolha: ${INV_TRAT_DEST_ROT[invTratDestDe(tipo, lancamento)] || 'o destino'}`, 'warn'); return; }
   if ((tipo === 'PERDA' || tipo === 'SOBRA') && !confirm(`${INV_TRAT_ROT[tipo]}: ${invNum(quantidade)}.\n\nIsso ${tipo === 'PERDA' ? 'tira do' : 'coloca no'} estoque agora. Confirma?`)) return;
   if (tipo.endsWith('NAO_LANCADA') && !extra.confirmado && !(await invTratAvisoLiberacao({ tipo, lancamento, quantidade, destino }))) return;
   const corpo = { tipo, quantidade, lancamento, observacao, destino_id: destino.id || '', ...(extra.troca_motivo ? { troca_motivo: extra.troca_motivo } : {}) };
@@ -21732,7 +21785,10 @@ function ivenRenderDetalhe() {
     const podeRecontar = itens.some(i => i.pode_recontar);
     const bloqueio = !_ivenDet.pode_ajustar && _ivenDet.motivo_bloqueio;
     acoesEl.innerHTML = [
-      temDivergencia ? `<button class="btn btn-primary" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" onclick="abrirCorrecaoIven()"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Corrigir divergências${nPend ? ` (${nPend} a corrigir)` : ''}</button>` : '',
+      // 11/12/2026: com tudo tratado, o botão vira "Ver tratativas" (é por ele que se abre o "Ver" de cada uma)
+      temDivergencia && (nPend || itens.some(i => i.travado || i.tratativa_status === 'PENDENTE' || i.tratativa_status === 'EM_TRATATIVA'))
+        ? `<button class="btn btn-primary" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" onclick="abrirCorrecaoIven()"><svg class=ic aria-hidden=true><use href=#i-scale></use></svg> Corrigir divergências${nPend ? ` (${nPend} a corrigir)` : ''}</button>`
+        : temDivergencia ? `<button class="btn btn-ghost" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" onclick="abrirCorrecaoIven()"><svg class=ic aria-hidden=true><use href=#i-circle-check></use></svg> Ver tratativas</button>` : '',
       podeRecontar ? `<button class="btn btn-ghost" style="font-size:11px" data-perm-btn="inventario_ajustar_divergencia" ${bloqueio ? 'disabled' : ''} onclick="abrirRecontagemIven()"><svg class=ic aria-hidden=true><use href=#i-repeat></use></svg> Recontar materiais</button>` : '',
       bloqueio ? `<span style="font-size:11px;color:var(--yellow)"><svg class=ic aria-hidden=true><use href=#i-triangle-alert></use></svg> ${escHtml(bloqueio)}</span>` : '',
     ].join('');
@@ -21782,7 +21838,12 @@ function ivenRenderDetalhe() {
     const diverg = it.em_recontagem ? '<span style="color:#a78bfa;font-weight:600;font-size:11px">recontando</span>'
       : !it.divergencia ? '<span style="color:var(--text-3);font-size:11px">não</span>'
       : it.divergencia_reclassificada ? '<span style="color:var(--text-3);font-weight:600;font-size:11px">justificada</span>'
-      : `<span style="color:#ef4444;font-weight:700;font-size:11px">SIM${it.corrigido ? ' ✓ corrigido' : ''}</span>`;
+      // 11/12/2026: mostra a situação da tratativa, como no inventário dos EPIs
+      : it.tratativa_status === 'TRATADA' ? '<span style="color:var(--green);font-weight:700;font-size:11px;white-space:nowrap">SIM · tratada</span>'
+      : it.tratativa_status === 'SUBSTITUIDA' ? '<span style="color:var(--text-3);font-weight:700;font-size:11px;white-space:nowrap" title="Um inventário mais novo deste estoque passou a valer">SIM · substituída</span>'
+      : it.travado ? `<span style="color:#ef4444;font-weight:700;font-size:11px;white-space:nowrap"><svg class=ic aria-hidden=true><use href=#i-lock></use></svg> SIM · travado</span><div style="font-size:10px;white-space:nowrap">${invTratPrazo(it)}</div>`
+      : it.tratativa_status === 'EM_TRATATIVA' ? '<span style="color:var(--yellow);font-weight:700;font-size:11px;white-space:nowrap">SIM · em tratativa</span>'
+      : `<span style="color:#ef4444;font-weight:700;font-size:11px;white-space:nowrap">SIM${it.corrigido ? ' ✓ corrigido' : ''}</span>`;
     const s = it.seriais;
     const seriais = !it.possui_serie ? '<span style="color:var(--text-3);font-size:11px">—</span>'
       : `<div style="font-size:11px;white-space:nowrap">${s.lidos} lido(s)${s.faltando ? ` · <b style="color:#ef4444">${s.faltando} falt.</b>` : ''}${s.sobrando ? ` · <b style="color:#f59e0b">${s.sobrando} sobr.</b>` : ''}</div>
@@ -21797,7 +21858,7 @@ function ivenRenderDetalhe() {
       <td style="text-align:center;${nCont > 1 ? 'font-weight:700;color:#a78bfa' : 'color:var(--text-3)'}">${nCont}ª</td>
       <td>${diverg}</td>
       <td>${seriais}</td>
-      <td style="font-size:11px;color:var(--text-3)">${escHtml(it.nome_contador || '—')}</td>
+      <td style="font-size:11px;color:var(--text-3);min-width:140px">${escHtml(it.nome_contador || '—')}</td>
       <td style="white-space:nowrap"></td>
     </tr>`;
   }).join('');
@@ -22019,13 +22080,75 @@ function renderTratativaCli() {
   </div>`;
 }
 
-// Serial que faltou mas foi entregue sem lançar: libera só ele por 4 horas para o atendimento
-async function liberarSerialCli(serId, serial) {
-  if (!confirm(`O medidor ${serial} foi entregue a uma equipe sem lançar?\n\nLibera SÓ este serial por 4 horas, só para você. Depois faça o atendimento normal com ele.`)) return;
-  const res = await api(`/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}/seriais/${encodeURIComponent(serId)}/liberar`, { method: 'POST', body: JSON.stringify({ lancamento: 'Atendimento' }) });
-  if (!res?.ok) { toast(res?.erro || 'Erro ao liberar', 'error'); return; }
-  toast(res.mensagem, 'success', 9000);
-  await abrirCorrecaoIven('SER');
+// Serial que faltou mas saiu sem lançar (11/12/2026): diz para onde foi (atendimento à equipe X ou
+// transferência para a parceira Y) e libera SÓ este serial por 1 hora, só para você e só esse lançamento
+function liberarSerialCli(serId, serial, extra = {}) {
+  document.getElementById('modalLibSerialCli')?.remove();
+  const el = document.createElement('div');
+  el.className = 'modal-overlay'; el.id = 'modalLibSerialCli'; el.style.zIndex = 10040;
+  const ops = INV_TRAT_LANC_CLI.SAIDA_NAO_LANCADA;
+  el.innerHTML = `<div class="modal-box" style="max-width:480px;width:100%">
+    <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-lock-open></use></svg> Saída não lançada: ${escHtml(serial)}</div><button class="modal-close" data-r="0">×</button></div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+      <div>Para onde o medidor foi?</div>
+      <select id="libSerLanc" class="form-input">${ops.map(o => `<option>${escHtml(o)}</option>`).join('')}</select>
+      <div id="libSerDest"></div>
+      <div style="font-size:12px;color:var(--text-2);line-height:1.5">Libera <b>só este serial</b>, por <b>1 hora</b>, só para você e só para esse lançamento. Se o lançamento for cancelado depois, o serial volta a travar.</div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" data-r="0">Voltar</button><button class="btn btn-primary" data-r="1">Liberar</button></div>
+  </div>`;
+  document.body.appendChild(el);
+  const desenhar = async () => {
+    const lanc = el.querySelector('#libSerLanc').value, box = el.querySelector('#libSerDest');
+    const dest = INV_TRAT_DEST_CLI[lanc];
+    const rot = `<div style="font-size:11px;font-weight:600;color:var(--text-2);margin-bottom:3px">${INV_TRAT_DEST_ROT[dest]}</div>`;
+    if (dest === 'PARCEIRA') { box.innerHTML = rot + '<input id="libSerDestVal" class="form-input" maxlength="80" placeholder="Nome da empresa parceira">'; return; }
+    if (!(_equipes || []).length) await carregarEquipes();
+    box.innerHTML = rot + `<input id="libSerDestBusca" class="form-input" list="libSerDestLista" placeholder="Digite o nome ou o prefixo e escolha na lista" autocomplete="off">
+      <datalist id="libSerDestLista">${(_equipes || []).filter(e => String(e.status || 'ativo').toLowerCase() !== 'inativo').map(e => `<option value="${escHtml(invTratEquipeRot(e))}"></option>`).join('')}</datalist>`;
+  };
+  el.querySelector('#libSerLanc').onchange = desenhar;
+  desenhar();
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    if (b.dataset.r === '0') { el.remove(); return; }
+    const lancamento = el.querySelector('#libSerLanc').value;
+    let destino_id = '';
+    if (INV_TRAT_DEST_CLI[lancamento] === 'EQUIPE') {
+      const v = el.querySelector('#libSerDestBusca')?.value.trim() || '';
+      const eq = (_equipes || []).find(x => invTratEquipeRot(x) === v);
+      if (!eq) { toast('Escolha a equipe na lista', 'warn'); return; }
+      destino_id = eq.id;
+    } else {
+      destino_id = (el.querySelector('#libSerDestVal')?.value || '').trim();
+      if (destino_id.length < 3) { toast('Digite o nome da parceira', 'warn'); return; }
+    }
+    b.disabled = true;
+    const res = await api(`/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}/seriais/${encodeURIComponent(serId)}/liberar`,
+      { method: 'POST', body: JSON.stringify({ lancamento, destino_id, ...(extra.troca_motivo ? { troca_motivo: extra.troca_motivo } : {}) }) });
+    b.disabled = false;
+    if (res?.codigo === 'TROCA_PRECISA_MOTIVO') {
+      const motivo = await invTratPedirTexto({ titulo: 'Troca da tratativa', botao: 'Trocar', minimo: 10,
+        texto: `${res.erro}${res.primeira ? ' Esta é a troca livre deste material; uma próxima troca vai precisar de aprovação.' : ''}` });
+      if (motivo) { extra.troca_motivo = motivo; b.click(); }
+      return;
+    }
+    if (res?.codigo === 'TROCA_PRECISA_APROVACAO') {
+      el.remove();
+      if (res.pedido_pendente) { toast(res.erro, 'warn', 8000); return; }
+      const item = (_ivenCor?.seriais || []).find(x => x.id === serId);
+      const motivo = await invTratPedirTexto({ titulo: 'Pedir liberação para trocar', botao: 'Enviar pedido', minimo: 10, texto: res.erro });
+      if (motivo && item?.item_id) {
+        const rp = await api(`/inventario-enel/${encodeURIComponent(_ivenCor.inventario.id)}/itens/${encodeURIComponent(item.item_id)}/pedido-troca`, { method: 'POST', body: JSON.stringify({ motivo }) });
+        toast(rp?.ok ? 'Pedido enviado. Quem tem "Aprovar troca de tratativa" recebe o aviso.' : (rp?.erro || 'Erro ao enviar o pedido'), rp?.ok ? 'success' : 'error', 7000);
+      }
+      return;
+    }
+    if (!res?.ok) { toast(res?.erro || 'Erro ao liberar', 'error'); return; }
+    el.remove();
+    toast(res.mensagem, 'success', 9000);
+    await abrirCorrecaoIven('SER');
+  });
 }
 
 function fecharCorrecaoIven() {
@@ -33113,7 +33236,9 @@ async function registrarSaidaEnel() {
   if (res?.ok) {
     carregarEstoqueEnel(); limparSaidaEnel(); msg.textContent='';
     document.getElementById('modalEnelSaida').classList.add('hidden');
-    toast('Saída registrada!', 'success');
+    document.getElementById('enelSaiMotivoAviso')?.classList.add('hidden');
+    if (res.prejuizo) toast(res.mensagem || 'Saída registrada. Foi para os Prejuízos a definir do Painel Brasil.', 'warn', 9000);
+    else toast('Saída registrada!', 'success');
     (res.avisos || []).forEach(a => toast(a, 'warn'));
     carregarHistSaidas();
   }
@@ -34509,41 +34634,132 @@ async function confirmarPreBaixasEnel() {
 // ═══════════════════════════════════════════
 // ENEL — DEVOLUÇÃO
 // ═══════════════════════════════════════════
-window.__DEV_ENEL__ = { seriais: [] };
+// 11/12/2026: a equipe que devolve é obrigatória. Ao bipar, cada serial mostra com qual equipe está
+// no sistema, desde quando e quem vinculou (o atendimento). Se for outra equipe (ou nenhuma), é
+// preciso marcar "estava com a equipe X, mas está sendo devolvido pela equipe Y" e escrever a
+// observação. Cada devolução gera uma ficha numerada em PDF (lista "Fichas de devolução").
+window.__DEV_ENEL__ = { seriais: [], info: {}, confirmados: new Set() };
 
 function devEnelFiltrarEquipe() {
   const q = (document.getElementById('devEnelEquipeBusca').value||'').toLowerCase();
   const sug = document.getElementById('devEnelEquipeSug');
+  const tinha = document.getElementById('devEnelEquipeId').value;
   document.getElementById('devEnelEquipeId').value = '';
+  if (tinha) devEnelReconsultar();
   if (!q) { sug.classList.add('hidden'); return; }
   const lista = (_equipes||[]).filter(e=>(e.nomeEquipe||e.nome_equipe||'').toLowerCase().includes(q)||(e.prefixo||'').toLowerCase().includes(q)).slice(0,10);
-  sug.innerHTML = lista.map(e=>{const nm=e.nomeEquipe||e.nome_equipe||'';return `<div class="autocomplete-item" onclick="document.getElementById('devEnelEquipeBusca').value='${escJs(nm)}';document.getElementById('devEnelEquipeId').value='${e.id}';document.getElementById('devEnelEquipeSug').classList.add('hidden')"><strong>${escHtml(nm)}</strong></div>`;}).join('');
+  sug.innerHTML = lista.map(e=>{const nm=e.nomeEquipe||e.nome_equipe||'';return `<div class="autocomplete-item" onclick="devEnelEscolherEquipe('${escJs(String(e.id))}','${escJs(nm)}')"><strong>${escHtml(nm)}</strong>${e.prefixo && e.prefixo !== nm ? ` <span style="color:var(--text-3)">${escHtml(e.prefixo)}</span>` : ''}</div>`;}).join('');
   sug.classList.toggle('hidden', !lista.length);
+}
+
+function devEnelEscolherEquipe(id, nome) {
+  document.getElementById('devEnelEquipeBusca').value = nome;
+  document.getElementById('devEnelEquipeId').value = id;
+  document.getElementById('devEnelEquipeSug').classList.add('hidden');
+  devEnelReconsultar();
+  document.getElementById('devEnelSerialInput')?.focus();
+}
+
+const devEnelEquipeNome = () => document.getElementById('devEnelEquipeBusca').value.trim();
+
+async function devEnelConsultar(seriais) {
+  const equipeId = document.getElementById('devEnelEquipeId').value;
+  const res = await api('/enel/devolucao/consultar', { method: 'POST', body: JSON.stringify({ seriais, equipeId }) });
+  if (!res?.ok) { devEnelMsg(res?.erro || 'Não foi possível consultar o serial.', false); return; }
+  (res.seriais || []).forEach(i => { window.__DEV_ENEL__.info[i.serial] = i; });
+  devEnelRender();
+}
+
+// Trocou a equipe: "outra equipe" muda para todos os seriais, e as marcações valem para a equipe anterior
+function devEnelReconsultar() {
+  const st = window.__DEV_ENEL__;
+  st.confirmados.clear();
+  if (st.seriais.length && document.getElementById('devEnelEquipeId').value) devEnelConsultar(st.seriais);
+  else { st.info = {}; devEnelRender(); }
 }
 
 function devEnelAddSerial(s) {
   s = String(s||'').trim().toUpperCase();
   if (!s) return;
+  if (!document.getElementById('devEnelEquipeId').value) {
+    devEnelMsg('Escolha primeiro a equipe que está devolvendo.', false);
+    document.getElementById('devEnelEquipeBusca').focus();
+    return;
+  }
   if (window.__DEV_ENEL__.seriais.includes(s)) { devEnelMsg(`Serial duplicado: ${s}`, false); return; }
   window.__DEV_ENEL__.seriais.push(s);
-  devEnelRender(); devEnelMsg(`Serial adicionado: ${s}`, true);
+  document.getElementById('devEnelFicha').style.display = 'none';
+  devEnelRender(); devEnelMsg('', true);
+  devEnelConsultar([s]);
 }
 
-function devEnelRemSerial(s) { window.__DEV_ENEL__.seriais = window.__DEV_ENEL__.seriais.filter(x=>x!==s); devEnelRender(); }
+function devEnelRemSerial(s) {
+  const st = window.__DEV_ENEL__;
+  st.seriais = st.seriais.filter(x=>x!==s); st.confirmados.delete(s); delete st.info[s];
+  devEnelRender();
+}
 window.devEnelRemSerial = devEnelRemSerial;
 
-function devEnelRender() {
-  const box = document.getElementById('devEnelListaSeriais');
-  const arr = window.__DEV_ENEL__.seriais;
-  const cnt = document.getElementById('devEnelCount');
-  if (cnt) cnt.textContent = `(${arr.length})`;
-  if (!arr.length) { box.innerHTML='<p style="color:var(--text-3);font-size:12px;margin:0;width:100%;text-align:center">Nenhum serial ainda</p>'; return; }
-  box.innerHTML = arr.map(s=>`<span style="display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;border:1px solid var(--border);font-size:11px;font-family:var(--font-mono)">${s}
-    <button style="background:none;border:0;color:#ef4444;cursor:pointer" onclick="devEnelRemSerial('${s.replace(/'/g,"\\'")}')">✕</button>
-  </span>`).join('');
+function devEnelMarcar(s, marcado) {
+  const st = window.__DEV_ENEL__;
+  if (marcado) st.confirmados.add(s); else st.confirmados.delete(s);
+  devEnelMsg('', true);
+  devEnelRender();
 }
 
-function devEnelLimpar() { window.__DEV_ENEL__.seriais=[]; devEnelRender(); devEnelMsg('Lista limpa.',true); }
+// "desde 28/09/2026 14:30 · vinculado por FULANO"
+function devEnelVinculo(i) {
+  const quando = i.vinculado_em ? `desde ${formatarData(i.vinculado_em)}${i.vinculado_hora ? ' ' + String(i.vinculado_hora).slice(0, 5) : ''}` : 'data do vínculo não registrada';
+  const quem = i.vinculado_por ? `vinculado por <b>${escHtml(i.vinculado_por)}</b>` : 'quem vinculou não está registrado';
+  return `${quando} · ${quem}${i.atendimento_id ? ' (atendimento)' : ''}`;
+}
+
+const devEnelDivergentes = () => window.__DEV_ENEL__.seriais.filter(s => window.__DEV_ENEL__.info[s]?.outra_equipe);
+
+function devEnelRender() {
+  const st = window.__DEV_ENEL__;
+  const box = document.getElementById('devEnelListaSeriais');
+  const cnt = document.getElementById('devEnelCount');
+  if (cnt) cnt.textContent = `(${st.seriais.length})`;
+  const obsBox = document.getElementById('devEnelObsBox');
+  if (obsBox) obsBox.style.display = devEnelDivergentes().length ? '' : 'none';
+  if (!st.seriais.length) {
+    box.innerHTML = `<p style="color:var(--text-3);font-size:12px;margin:0;width:100%;text-align:center;padding:18px 0">${document.getElementById('devEnelEquipeId').value ? 'Nenhum serial ainda' : 'Escolha a equipe e bipe os seriais'}</p>`;
+    return;
+  }
+  const eqY = escHtml(devEnelEquipeNome() || 'escolhida');
+  box.innerHTML = st.seriais.map(s => {
+    const i = st.info[s];
+    const tirar = `<button class="btn btn-ghost btn-sm" style="padding:2px 6px;color:var(--red)" title="Tirar da lista" onclick="devEnelRemSerial('${escJs(s)}')"><svg class=ic aria-hidden=true><use href=#i-x></use></svg></button>`;
+    const cab = (cor, icone, texto) => `<div style="display:flex;align-items:center;gap:8px">
+        <svg class=ic aria-hidden=true style="color:${cor};flex-shrink:0"><use href=#${icone}></use></svg>
+        <span style="font-family:var(--font-mono);font-weight:700;font-size:12px">${escHtml(s)}</span>
+        <span style="font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${escHtml(i?.material || '')}</span>${tirar}</div>
+      <div style="font-size:12px;color:var(--text-2);margin:2px 0 0 24px">${texto}</div>`;
+    let corpo, fundo = 'var(--bg-card)', borda = 'var(--border)';
+    if (!i) corpo = cab('var(--text-3)', 'i-hourglass', 'Consultando...');
+    else if (!i.pode_devolver) { corpo = cab('var(--red)', 'i-circle-x', `Não volta ao estoque: ${escHtml(i.motivo || '')}`); borda = 'var(--red)'; }
+    else if (i.outra_equipe) {
+      const x = i.equipe_sistema ? `<b>${escHtml(i.equipe_sistema)}</b>` : '';
+      const marcado = st.confirmados.has(s);
+      corpo = cab('var(--yellow)', 'i-triangle-alert', i.equipe_sistema
+          ? `No sistema está com a equipe ${x}, ${devEnelVinculo(i)}`
+          : 'No sistema não está com nenhuma equipe')
+        + `<label style="display:flex;align-items:flex-start;gap:8px;margin:6px 0 0 24px;font-size:12px;font-weight:600;cursor:pointer">
+            <input type="checkbox" ${marcado ? 'checked' : ''} onchange="devEnelMarcar('${escJs(s)}', this.checked)" style="margin-top:2px">
+            <span>${i.equipe_sistema ? `Estava vinculado à equipe ${x}, mas está sendo devolvido pela equipe <b>${eqY}</b>` : `Não estava com nenhuma equipe no sistema e está sendo devolvido pela equipe <b>${eqY}</b>`}</span></label>`;
+      fundo = marcado ? 'var(--bg-card)' : 'var(--yellow-soft)'; borda = 'var(--yellow)';
+    } else corpo = cab('var(--green)', 'i-circle-check', `Com a equipe <b>${escHtml(i.equipe_sistema || '')}</b> ${devEnelVinculo(i)}`);
+    return `<div style="background:${fundo};border:1px solid ${borda};border-radius:var(--radius-md);padding:8px 10px">${corpo}</div>`;
+  }).join('');
+}
+
+function devEnelLimpar() {
+  const st = window.__DEV_ENEL__;
+  st.seriais = []; st.info = {}; st.confirmados.clear();
+  const obs = document.getElementById('devEnelObs'); if (obs) obs.value = '';
+  devEnelRender(); devEnelMsg('', true);
+}
 
 function devEnelMsg(txt, ok) {
   const el = document.getElementById('msgDevEnel');
@@ -34552,12 +34768,22 @@ function devEnelMsg(txt, ok) {
 }
 
 async function devEnelConfirmar() {
-  const seriais = window.__DEV_ENEL__.seriais.slice();
-  if (!seriais.length) { devEnelMsg('Bipe pelo menos 1 serial.', false); return; }
-  devEnelMsg('<svg class=ic aria-hidden=true><use href=#i-hourglass></use></svg> Devolvendo...', true);
+  const st = window.__DEV_ENEL__;
+  const seriais = st.seriais.slice();
   const equipeId = document.getElementById('devEnelEquipeId').value;
-  const equipeNome = document.getElementById('devEnelEquipeBusca').value.trim();
-  const res = await apiMovimentacao('/enel/devolucao', {seriais, equipeId, equipeNome});
+  if (!equipeId) { devEnelMsg('Escolha a equipe que está devolvendo.', false); return; }
+  if (!seriais.length) { devEnelMsg('Bipe pelo menos 1 serial.', false); return; }
+  if (seriais.some(s => !st.info[s])) { devEnelMsg('Espere terminar a consulta dos seriais.', false); return; }
+  const semMarcar = devEnelDivergentes().filter(s => !st.confirmados.has(s));
+  if (semMarcar.length) { devEnelMsg(`Marque a caixa dos seriais que estavam com outra equipe: ${semMarcar.join(', ')}.`, false); return; }
+  const observacao = (document.getElementById('devEnelObs')?.value || '').trim();
+  if (devEnelDivergentes().length && observacao.length < 5) { devEnelMsg('Escreva a observação (mínimo 5 letras).', false); document.getElementById('devEnelObs').focus(); return; }
+  devEnelMsg('<svg class=ic aria-hidden=true><use href=#i-hourglass></use></svg> Devolvendo...', true);
+  const res = await apiMovimentacao('/enel/devolucao', { seriais, equipeId, equipeNome: devEnelEquipeNome(), outra_equipe_confirmada: [...st.confirmados], observacao });
+  if (res?.codigo === 'OUTRA_EQUIPE') {
+    (res.seriais || []).forEach(i => { st.info[i.serial] = i; st.confirmados.delete(i.serial); });
+    devEnelRender(); devEnelMsg(res.erro, false); return;
+  }
   // Desde 03/11/2026 o servidor recusa serial que já está no estoque, instalado ou na sucata (o saldo
   // somava sem o serial voltar): a resposta diz quais e por quê
   const recusados = res?.recusados || res?.seriais_recusados || [];
@@ -34566,10 +34792,62 @@ async function devEnelConfirmar() {
     // Desde 10/11/2026 o medidor que estava com uma equipe sai também do saldo dela
     const equipes = (res.saldo_equipes || []).map(e => `${e.equipe} (${e.devolvidos} ${e.material})`);
     devEnelMsg(`${res.devolvidos} serial(is) devolvido(s).${equipes.length ? ` Saiu do saldo da equipe: ${equipes.slice(0, 5).join('; ')}${equipes.length > 5 ? '…' : ''}.` : ''}${recusados.length ? ` ${recusados.length} recusado(s): ${recusados.slice(0, 8).map(r => `${r.serial} (${r.motivo})`).join('; ')}${recusados.length > 8 ? '…' : ''}` : ''}`, !recusados.length);
-    if (recusados.length) { window.__DEV_ENEL__.seriais = recusados.map(r => r.serial); devEnelRender(); }
+    if (recusados.length) { st.seriais = recusados.map(r => r.serial); devEnelConsultar(st.seriais); }
+    devEnelMostrarFicha(res.ficha, res.aviso);
     carregarEstoqueEnel();
+    devEnelHist();
   }
   else devEnelMsg(res?.erro||'Erro na devolução', false);
+}
+
+function devEnelMostrarFicha(ficha, aviso) {
+  const el = document.getElementById('devEnelFicha');
+  if (!el) return;
+  if (!ficha) { el.style.display = aviso ? '' : 'none'; el.innerHTML = aviso ? `<div style="color:var(--red);font-size:12px;text-align:center">${escHtml(aviso)}</div>` : ''; return; }
+  el.style.display = '';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;justify-content:center;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px">
+    <svg class=ic aria-hidden=true style="color:var(--green)"><use href=#i-file-text></use></svg>
+    <span style="font-size:13px">Ficha <b>${escHtml(ficha.numero_txt)}</b> registrada.</span>
+    <button class="btn btn-secondary btn-sm" onclick="devEnelPdf('${escJs(ficha.id)}')"><svg class=ic aria-hidden=true><use href=#i-printer></use></svg> Abrir ficha (PDF)</button></div>`;
+}
+
+// O PDF exige o token, então não dá pra abrir por link direto: baixa como blob.
+async function devEnelPdf(id) {
+  try {
+    const r = await fetch(`${API}/enel/devolucoes/${encodeURIComponent(id)}/pdf`, { headers: { Authorization: `Bearer ${GCA.token}` } });
+    if (!r.ok) { toast('Erro ao gerar a ficha', 'error'); return; }
+    window.open(URL.createObjectURL(await r.blob()), '_blank');
+  } catch { toast('Erro ao gerar a ficha', 'error'); }
+}
+
+const devEnelDiaISO = (d = new Date()) => d.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
+async function devEnelHist() {
+  const de = document.getElementById('devEnelHistDe'), ate = document.getElementById('devEnelHistAte');
+  if (!de || !ate) return;
+  if (!de.value) de.value = devEnelDiaISO(new Date(Date.now() - 30 * 864e5));
+  if (!ate.value) ate.value = devEnelDiaISO();
+  const p = new URLSearchParams({ data_inicio: de.value, data_fim: ate.value });
+  const eq = document.getElementById('devEnelHistEquipe').value.trim();
+  if (eq) p.set('equipe', eq);
+  if (document.getElementById('devEnelHistDiv').checked) p.set('divergente', '1');
+  const box = document.getElementById('devEnelHistLista');
+  box.innerHTML = '<p style="color:var(--text-3);font-size:12px;margin:0">Carregando...</p>';
+  const res = await api(`/enel/devolucoes?${p}`);
+  if (!res?.ok) { box.innerHTML = `<p style="color:var(--red);font-size:12px;margin:0">${escHtml(res?.erro || 'Erro ao carregar as fichas')}</p>`; return; }
+  const lista = res.data || [];
+  if (!lista.length) { box.innerHTML = '<p style="color:var(--text-3);font-size:12px;margin:0;text-align:center;padding:12px 0">Nenhuma devolução no período.</p>'; return; }
+  box.innerHTML = `<table class="table" style="width:100%;font-size:12px"><thead><tr>
+      <th>Nº</th><th>Data</th><th>Equipe</th><th>Tipo</th><th style="text-align:right">Qtd.</th><th>Situação</th><th>Recebido por</th><th></th></tr></thead><tbody>
+    ${lista.map(d => {
+      const itens = Array.isArray(d.itens) ? d.itens : [];
+      const qtd = d.tipo === 'MATERIAL' ? itens.reduce((a, i) => a + Number(i.quantidade || 0), 0) : itens.length;
+      const tipo = d.tipo === 'MATERIAL' ? `Material${itens[0]?.material ? ': ' + escHtml(itens[0].material) : ''}` : 'Medidores';
+      const sit = d.divergente ? '<span class="tag tag-yellow">Outra equipe</span>' : '<span class="tag tag-green">Normal</span>';
+      return `<tr><td style="font-family:var(--font-mono);font-weight:700">${escHtml(d.numero_txt)}</td><td>${formatarData(d.data)}${d.hora ? ' ' + escHtml(String(d.hora).slice(0, 5)) : ''}</td>
+        <td>${escHtml(d.equipe_nome || '')}</td><td>${tipo}</td><td style="text-align:right">${qtd}</td><td>${sit}</td><td>${escHtml(d.usuario || '')}</td>
+        <td><button class="btn btn-ghost btn-sm" title="Abrir ficha (PDF)" onclick="devEnelPdf('${escJs(d.id)}')"><svg class=ic aria-hidden=true><use href=#i-printer></use></svg></button></td></tr>`;
+    }).join('')}</tbody></table>`;
 }
 
 // ═══════════════════════════════════════════
@@ -34774,6 +35052,7 @@ function cmAbrirDevolucao() {
   document.getElementById('cmDevPanel').style.display = '';
   if (!_equipes.length) carregarEquipes();
   devEnelRender();
+  devEnelHist();
 }
 
 function cmFecharDevolucao() {
@@ -38361,8 +38640,34 @@ async function confirmarDevolucaoEquipe(equipe, materialId, saldo) {
   if (res?.ok) {
     document.getElementById('modalDevEquipe')?.remove();
     toast(`<svg class=ic aria-hidden=true><use href=#i-circle-check></use></svg> ${quantidade} devolvido(s) ao estoque. A equipe ficou com ${res.saldo_equipe}.`, 'success');
+    devFichaMaterial(res.ficha, res.aviso);
     await carregarControleMateriaisEquipe();
   } else erro.textContent = res?.erro || 'Erro na devolução';
+}
+
+// Ficha da devolução sem serial (11/12/2026): fica na lista "Fichas de devolução" do Controle de Medidores
+function devFichaMaterial(ficha, aviso) {
+  if (!ficha) { if (aviso) toast(aviso, 'error'); return; }
+  document.getElementById('modalDevFicha')?.remove();
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.id = 'modalDevFicha';
+  modal.innerHTML = `
+    <div class="modal-box" style="max-width:420px">
+      <div class="modal-header">
+        <div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-file-text></use></svg> Ficha da devolução</div>
+        <button class="modal-close" onclick="document.getElementById('modalDevFicha').remove()">×</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;font-size:13px">
+        <p style="margin:0">A devolução foi registrada na ficha <b>${escHtml(ficha.numero_txt)}</b>. Imprima para a equipe e o almoxarifado assinarem.</p>
+        <p style="margin:0;font-size:12px;color:var(--text-3)">As fichas ficam guardadas em Controle de Medidores → Devolução → Fichas de devolução.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button class="btn btn-ghost" onclick="document.getElementById('modalDevFicha').remove()">Fechar</button>
+          <button class="btn btn-primary" onclick="devEnelPdf('${escJs(ficha.id)}')"><svg class=ic aria-hidden=true><use href=#i-printer></use></svg> Abrir ficha (PDF)</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
 }
 
 // ═══════════════════════════════════════════
@@ -42234,7 +42539,7 @@ function ptrRender() {
         ${tent.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Quando</th><th>Lançamento</th><th>Destino</th><th style="text-align:center">Qtd.</th><th>Como terminou</th><th>Quem</th></tr></thead><tbody>
           ${tent.map(l => `<tr><td style="font-size:11px">${pbDataHora(l.criado_em)}</td>
             <td style="font-size:11px">${escHtml(INV_TRAT_ROT[l.tipo] || l.tipo)}${l.lancamento ? `<div style="color:var(--text-3)">${escHtml(l.lancamento)}</div>` : ''}${l.troca ? `<div style="color:var(--accent-text);font-weight:700">troca${l.troca_motivo ? `: ${escHtml(l.troca_motivo)}` : ''}</div>` : ''}</td>
-            <td style="font-size:11px">${escHtml(l.destino_nome || '—')}</td>
+            <td style="font-size:11px">${escHtml(l.destino_nome || '—')}${l.numero_serie ? `<div style="color:var(--text-3)">serial ${escHtml(l.numero_serie)}</div>` : ''}</td>
             <td style="text-align:center;font-size:11px">${invNum(l.quantidade_usada)} de ${invNum(l.quantidade)}</td>
             <td style="font-size:11px">${escHtml(INV_TRAT_SIT[l.status] || l.status)}</td>
             <td style="font-size:11px">${escHtml(l.usuario || '—')}</td></tr>`).join('')}
@@ -42305,6 +42610,11 @@ function notifAbrir(n) {
     const sel = document.getElementById('ptrSituacao'); if (sel) sel.value = 'PENDENTE';
     showView('pedidos-troca', document.querySelector('.nav-item[data-view="pedidos-troca"]'));
     if (n.ref_id) notifDestacarLinha('#ptrLista [data-pedido-id="' + CSS.escape(n.ref_id) + '"]');
+  } else if (n.tipo === 'TRATATIVA_TROCA_RESPOSTA' && n.ref_tipo === 'inventario_enel') {
+    // Material do cliente (11/12/2026)
+    if (!temPermissao('enel_inventario') && !temPermissao('ver_enel')) return;
+    showView('enel-inventario');
+    if (n.ref_id) ivenAbrirDetalhe(n.ref_id);
   } else if (n.tipo === 'TRATATIVA_TROCA_RESPOSTA' || n.tipo === 'TRATATIVA_ASSINATURA') {
     if (!temPermissao('inventario_ver_historico')) return;
     showView('inventario', document.querySelector('.nav-item[data-view="inventario"]'));
@@ -43696,7 +44006,7 @@ async function baExcluirEquipe(id) {
                 <select id="enelEntMotivo" class="form-input">
                   <option value="">Selecione...</option>
                   <option value="Recebimento do fornecedor">Recebimento do fornecedor</option>
-                  <option value="Devolução de equipe">Devolução de equipe</option>
+                  <!-- 11/12/2026: sem "Devolução de equipe" — volta pelo Controle de Medidores (serial) ou Controle de Materiais (sem serial) -->
                   <option value="Transferência de parceira">Transferência de parceira</option>
                   <option value="Ajuste de inventário">Ajuste de inventário</option>
                   <option value="Outros">Outros</option>
@@ -43743,12 +44053,13 @@ async function baExcluirEquipe(id) {
                 </div>
               </div>
               <div class="form-group"><label class="form-label">Motivo *</label>
-                <select id="enelSaiMotivo" class="form-input">
+                <select id="enelSaiMotivo" class="form-input" onchange="document.getElementById('enelSaiMotivoAviso').classList.toggle('hidden', !['Ajuste de inventário','Outro'].includes(this.value))">
                   <option value="">Selecione...</option>
                   <option value="Transferência">Transferência</option>
                   <option value="Ajuste de inventário">Ajuste de Inventário</option>
                   <option value="Outro">Outro</option>
                 </select>
+                <div id="enelSaiMotivoAviso" class="hidden" style="font-size:11px;color:var(--yellow);margin-top:4px"><svg class=ic aria-hidden=true><use href=#i-triangle-alert></use></svg> Esta saída vai para os Prejuízos a definir do Painel Brasil (empresa assume ou desconto). Explique na observação.</div>
               </div>
               <!-- Material com serial (03/11/2026): a saída leva os seriais; a quantidade é o número de seriais -->
               <div id="enelSaiSeriaisBox" style="display:none">
