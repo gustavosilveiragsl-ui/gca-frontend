@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>GCA Contagem por marca</title>
+<link rel="icon" type="image/png" href="./icon-v3.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#4f46e5">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+<!-- Contagem por marca (15/12/2026): migração para os códigos novos do Protheus, um código por marca.
+     Mesmo crachá do link do inventário (pode_inventario). Para cada item, quem conta lança cada marca
+     encontrada na prateleira com a quantidade; no item que tem CA, digita o CA da peça e a marca vem
+     sozinha (Gestão de CA / base do MTE). Às cegas: o saldo do sistema não aparece. -->
+<style>
+[hidden]{display:none!important}   /* o "escondido" vale mesmo em quem tem display próprio (24/11/2026) */
+:root{
+  --bg:#f4f5f9; --surface:#ffffff; --surface-2:#f8fafc; --sel:#f5f6ff; --line:#e2e8f0; --line-2:#cbd5e1;
+  --fg:#0f172a; --fg-2:#334155; --fg-3:#475569;
+  --accent:#4f46e5; --accent-fg:#ffffff; --accent-soft:#eef2ff; --accent-text:#4338ca;
+  --ok:#166534; --ok-bg:#f0fdf4; --ok-line:#86efac; --ok-dot:#16a34a;
+  --warn:#92400e; --warn-bg:#fffbeb; --warn-line:#fcd34d;
+  --bad:#b91c1c; --bad-bg:#fef2f2; --bad-line:#fca5a5;
+  --shadow:0 6px 18px rgba(15,23,42,.08);
+  --f:'DM Sans',-apple-system,'Segoe UI',Roboto,sans-serif; --r:12px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0a0a0f; --surface:#0f0f17; --surface-2:#12121b; --sel:#12122a; --line:#1e1e2e; --line-2:#2a2a3e;
+  --fg:#f1f5f9; --fg-2:#cbd5e1; --fg-3:#94a3b8;
+  --accent:#6366f1; --accent-fg:#ffffff; --accent-soft:#1e1b4b; --accent-text:#a5b4fc;
+  --ok:#86efac; --ok-bg:#07160d; --ok-line:#14532d; --ok-dot:#22c55e;
+  --warn:#fcd34d; --warn-bg:#1c1300; --warn-line:#5c4207;
+  --bad:#fca5a5; --bad-bg:#1c0a0a; --bad-line:#7f1d1d;
+  --shadow:0 8px 24px rgba(0,0,0,.45); color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f);font-size:15px;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+.ic{width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1{margin:0;font-size:22px;font-weight:700;line-height:1.2}
+p{margin:0}
+.muted{color:var(--fg-3);font-size:13px;line-height:1.45}
+.btn{height:48px;padding:0 18px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--surface);color:var(--fg-2);font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+.btn.perigo{border-color:var(--bad);color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.full{width:100%}
+.btn.peq{height:38px;padding:0 14px;font-size:14px;border-radius:10px}
+.campo{display:flex;flex-direction:column;gap:6px}
+.campo label{font-size:13px;font-weight:600;color:var(--fg-2)}
+.campo input{height:48px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--surface);padding:0 12px;font-size:16px;width:100%}
+.aviso{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45}
+.aviso.bad{background:var(--bad-bg);border:1px solid var(--bad-line);color:var(--bad)}
+.aviso.info{background:var(--surface-2);border:1px solid var(--line-2);color:var(--fg-2)}
+.aviso.warn{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn)}
+
+/* login e tela final */
+.centro{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+.caixa{width:100%;max-width:400px;display:flex;flex-direction:column;gap:18px}
+.caixa .logo{height:52px;width:auto;align-self:center}
+.cab-login{text-align:center;display:flex;flex-direction:column;gap:6px}
+.sucesso{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px}
+.sucesso .ic-grande{width:64px;height:64px;border-radius:999px;background:var(--ok-bg);color:var(--ok-dot);display:flex;align-items:center;justify-content:center;border:1px solid var(--ok-line)}
+
+/* contagem */
+.app{min-height:100vh;display:flex;flex-direction:column}
+.topo{position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px))}
+.topo-l{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+.topo-l img{height:24px;width:auto}
+.topo-l .t{display:flex;flex-direction:column;flex:1;min-width:0}
+.topo-l .t small{font-size:11px;color:var(--fg-3);font-weight:600;letter-spacing:.3px}
+.topo-l .t b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn-ic{width:42px;height:42px;border-radius:999px;border:1px solid var(--line-2);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg-2);flex-shrink:0}
+.progresso{max-width:760px;margin:10px auto 0;display:flex;flex-direction:column;gap:6px}
+.progresso .barra{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.progresso .barra i{display:block;height:100%;background:var(--ok-dot);border-radius:99px;transition:width .3s ease}
+.progresso .txt{display:flex;justify-content:space-between;font-size:12px;color:var(--fg-3);font-weight:600}
+.wrap{width:100%;max-width:760px;margin:0 auto;padding:14px max(16px,env(safe-area-inset-right,0px)) 110px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px}
+.busca{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--surface)}
+.busca input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-size:16px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.chip{height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--fg-2);font-size:13px;font-weight:600;white-space:nowrap}
+.chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.lista{display:flex;flex-direction:column;gap:8px}
+.item{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--surface)}
+.item.contado{border-color:var(--ok-line);background:var(--ok-bg)}
+.item .tx{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.item .tx b{font-size:15px;font-weight:600}
+.item .sub{font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.item .st{font-size:13px;font-weight:600;color:var(--fg-3)}
+.item.contado .st{color:var(--ok)}
+.vazio{text-align:center;padding:28px 12px;color:var(--fg-3);font-size:14px;border:1px dashed var(--line-2);border-radius:var(--r)}
+.rodape{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.rodape .in{max-width:760px;margin:0 auto}
+
+/* folha (contar e confirmar) */
+.folha-fundo{position:fixed;inset:0;background:rgba(2,6,23,.55);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.folha{width:100%;max-width:520px;max-height:90%;overflow-y:auto;background:var(--surface);border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:14px}
+.folha .alca{width:40px;height:5px;border-radius:99px;background:var(--line-2);align-self:center}
+.qtd{display:flex;align-items:center;gap:10px}
+.qtd button{width:56px;height:56px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--surface-2);font-size:26px;font-weight:600;color:var(--fg-2)}
+.qtd input{flex:1;min-width:0;height:56px;border-radius:var(--r);border:2px solid var(--accent);background:var(--surface);text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);box-shadow:var(--shadow)}
+@media (min-width:960px){.folha-fundo{align-items:center}.folha{border-radius:18px}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+<style>
+.tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.2px;background:var(--accent-soft);color:var(--accent-text)}
+.marcas-cont{display:flex;flex-direction:column;gap:10px}
+.mlinha{border:1px solid var(--line-2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--surface-2)}
+.mlinha .topo-m{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mlinha .topo-m b{font-size:13px;color:var(--fg-3);font-weight:700;letter-spacing:.2px}
+.mlinha .remover{height:34px;width:34px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--fg-3);display:flex;align-items:center;justify-content:center}
+.mlinha .ca-l{display:flex;gap:8px}
+.mlinha .ca-l input{flex:1;min-width:0}
+.mlinha input.txt{height:46px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);padding:0 12px;font-size:16px;width:100%}
+.mlinha .info{font-size:12px;line-height:1.45;color:var(--fg-3)}
+.mlinha .info.ok{color:var(--ok)}
+.mlinha .info.warn{color:var(--warn)}
+.mlinha .qtd button{width:48px;height:48px;font-size:22px}
+.mlinha .qtd input{height:48px;font-size:22px}
+.sem-ca{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg-3)}
+.sem-ca input{width:18px;height:18px}
+.atalhos{display:flex;flex-wrap:wrap;gap:6px}
+.atalhos button{height:34px;padding:0 10px;border-radius:999px;border:1px dashed var(--line-2);background:transparent;color:var(--fg-2);font-size:12px;font-weight:600}
+.total-l{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:12px;background:var(--accent-soft);color:var(--accent-text);font-weight:700}
+.btn-add{height:44px;border-radius:12px;border:1px dashed var(--accent);background:transparent;color:var(--accent-text);font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px}
+.res-busca{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto}
+.res-busca button{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;gap:2px}
+.res-busca button small{color:var(--fg-3);font-size:12px}
+.marcas-mini{font-size:12px;color:var(--fg-3);line-height:1.5}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+</svg>
+
+<!-- ENTRAR -->
+<main class="centro" id="telaLogin">
+  <form class="caixa" id="formLogin" autocomplete="on">
+    <img class="logo" src="./logo-gca.png" alt="GCA">
+    <div class="cab-login"><h1>Contagem por marca</h1><p class="muted" id="loginSub">Carregando...</p></div>
+    <div class="campo"><label for="loginMatricula">Matrícula</label><input id="loginMatricula" name="username" autocomplete="username" inputmode="numeric" required></div>
+    <div class="campo"><label for="loginSenha">Senha</label><input id="loginSenha" name="password" type="password" autocomplete="current-password" required></div>
+    <div id="loginErro" class="aviso bad hidden" role="alert"></div>
+    <button class="btn pri full" type="submit" id="loginBtn" style="height:54px;font-size:16px">Entrar</button>
+    <p class="muted" style="text-align:center">É o mesmo acesso do portal de solicitação. Sem acesso? Fale com o almoxarifado.</p>
+  </form>
+</main>
+
+<!-- CONTAGEM -->
+<div class="app hidden" id="telaApp">
+  <header class="topo">
+    <div class="topo-l"><img src="./logo-gca.png" alt="GCA">
+      <div class="t"><small>Contagem por marca</small><b id="appTitulo">—</b></div>
+      <button class="btn-ic" id="btnAtualizar" aria-label="Atualizar"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    </div>
+    <div class="progresso"><div class="barra"><i id="progressoFill" style="width:0%"></i></div><div class="txt"><span id="progressoTxt">0 de 0 contados</span><span id="appNome"></span></div></div>
+  </header>
+  <div class="wrap">
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="buscaInput" placeholder="Buscar item ou código" aria-label="Buscar item ou código" autocomplete="off"></label>
+    <div class="chips" role="group" aria-label="Mostrar" id="chips">
+      <button class="chip" data-filtro="todos" aria-pressed="true">Todos</button>
+      <button class="chip" data-filtro="pendentes" aria-pressed="false">Não contados</button>
+      <button class="chip" data-filtro="contados" aria-pressed="false">Contados</button>
+    </div>
+    <p class="muted" style="font-size:12px">Conte cada marca separada. No item que tem CA, digite o CA que está na peça. O saldo do sistema não aparece.</p>
+    <div class="lista" id="listaItens"></div>
+    <button class="btn full" type="button" id="btnForaLista"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Item que não está na lista</button>
+  </div>
+  <div class="rodape"><div class="in"><button class="btn pri full" id="btnFinalizar" style="height:52px"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Finalizar contagem</button></div></div>
+</div>
+
+<!-- FIM -->
+<main class="centro hidden" id="telaFinal">
+  <div class="caixa sucesso">
+    <span class="ic-grande"><svg class="ic" style="width:30px;height:30px;stroke-width:3" aria-hidden="true"><use href="#i-check"/></svg></span>
+    <h1>Contagem finalizada</h1>
+    <p class="muted" id="telaFinalResumo">—</p>
+    <p class="muted" style="font-size:12px">O almoxarifado confere o resultado e faz a virada para os códigos novos. Pode fechar esta página.</p>
+  </div>
+</main>
+
+<!-- CONTAR UM ITEM -->
+<div class="folha-fundo hidden" id="modalContar">
+  <div class="folha" role="dialog" aria-modal="true" aria-labelledby="mItemNome">
+    <span class="alca" aria-hidden="true"></span>
+    <div><b style="font-size:17px" id="mItemNome">—</b><p class="muted" id="mItemCod">—</p></div>
+    <div id="mAtalhos" class="campo hidden"><label>Marcas com CA cadastrado para este item (toque para lançar)</label><div class="atalhos" id="mAtalhosLista"></div></div>
+    <div class="marcas-cont" id="mLinhas"></div>
+    <button class="btn-add" type="button" id="mAdd"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Adicionar outra marca</button>
+    <div class="total-l"><span>Total do item</span><span id="mTotal">0</span></div>
+    <div id="mErro" class="aviso bad hidden" role="alert"></div>
+    <button class="btn full" type="button" id="mZero">Não tem nenhum na prateleira</button>
+    <div class="grid2"><button class="btn" type="button" id="mCancelar">Cancelar</button><button class="btn pri" type="button" id="mConfirmar">Confirmar</button></div>
+  </div>
+</div>
+<datalist id="dlMarcas"></datalist>
+
+<!-- ITEM FORA DA LISTA -->
+<div class="folha-fundo hidden" id="modalFora">
+  <div class="folha" role="dialog" aria-modal="true" aria-labelledby="foraTit">
+    <span class="alca" aria-hidden="true"></span>
+    <b style="font-size:17px" id="foraTit">Item que não está na lista</b>
+    <p class="muted">Procure pelo nome ou pelo código do cadastro.</p>
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="foraBusca" placeholder="Ex.: protetor solar" autocomplete="off" aria-label="Buscar no cadastro"></label>
+    <div class="res-busca" id="foraRes"></div>
+    <button class="btn" type="button" id="foraFechar">Fechar</button>
+  </div>
+</div>
+
+<!-- CONFIRMAR FINALIZAR -->
+<div class="folha-fundo hidden" id="modalFinalizar">
+  <div class="folha" role="alertdialog" aria-modal="true" aria-labelledby="finTitulo">
+    <span class="alca" aria-hidden="true"></span>
+    <b style="font-size:17px" id="finTitulo">Finalizar a contagem?</b>
+    <div id="finTexto" class="aviso warn"></div>
+    <div class="grid2"><button class="btn" type="button" id="btnFinVoltar">Voltar</button><button class="btn pri" type="button" id="btnFinSim">Finalizar</button></div>
+  </div>
+</div>
+
+<script>
+const API = 'https://gca-backend-production.up.railway.app';
+const BASE = '/contagem-marca/link';
+const TOKEN_LINK = new URLSearchParams(location.search).get('token') || '';
+let TOKEN_SESSAO = '', NOME_SESSAO = '';
+try { TOKEN_SESSAO = sessionStorage.getItem('cm_sessao_' + TOKEN_LINK) || ''; NOME_SESSAO = sessionStorage.getItem('cm_nome_' + TOKEN_LINK) || ''; } catch {}
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const ic = (id, st = '') => `<svg class="ic" ${st ? `style="${st}"` : ''} aria-hidden="true"><use href="#${id}"/></svg>`;
+
+let _itens = [], _marcasUsadas = [], _filtro = 'todos', _poll = null, _finalizando = false;
+let _item = null;          // item aberto na folha
+let _linhas = [];          // [{ ca, marca, qtd, semCa, info, infoTipo }]
+
+async function api(path, opts = {}) {
+  try {
+    const res = await fetch(API + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(TOKEN_SESSAO ? { Authorization: 'Bearer ' + TOKEN_SESSAO } : {}), ...(opts.headers || {}) } });
+    return await res.json().catch(() => ({ ok: false, erro: 'Erro de resposta' }));
+  } catch { return { ok: false, erro: 'Sem conexão com o servidor (internet?). Tente de novo.' }; }
+}
+function toast(msg) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
+}
+
+async function iniciar() {
+  if (!TOKEN_LINK) { $('loginSub').textContent = 'Link inválido: peça um novo link ao almoxarifado.'; $('loginBtn').disabled = true; return; }
+  const info = await fetch(`${API}${BASE}/info/${encodeURIComponent(TOKEN_LINK)}`).then(r => r.json()).catch(() => null);
+  if (!info?.ok) { $('loginSub').textContent = info?.erro || 'Link inválido ou expirado.'; $('loginBtn').disabled = true; return; }
+  $('loginSub').textContent = info.nome_armazem;
+  if (TOKEN_SESSAO) mostrarApp(info.nome_armazem, NOME_SESSAO);
+}
+function erroLogin(msg) { const b = $('loginErro'); b.textContent = msg || ''; b.classList.toggle('hidden', !msg); }
+async function fazerLogin() {
+  const matricula = $('loginMatricula').value.trim(), senha = $('loginSenha').value.trim();
+  erroLogin('');
+  if (!matricula || !senha) { erroLogin('Preencha matrícula e senha.'); return; }
+  const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'Entrando...';
+  const res = await api(`${BASE}/login`, { method: 'POST', body: JSON.stringify({ token: TOKEN_LINK, matricula, senha }) });
+  btn.disabled = false; btn.textContent = 'Entrar';
+  if (!res.ok) { erroLogin(res.erro || 'Não foi possível entrar.'); return; }
+  TOKEN_SESSAO = res.token; NOME_SESSAO = res.nome;
+  try { sessionStorage.setItem('cm_sessao_' + TOKEN_LINK, TOKEN_SESSAO); sessionStorage.setItem('cm_nome_' + TOKEN_LINK, NOME_SESSAO); } catch {}
+  try { if (window.PasswordCredential && navigator.credentials?.store) navigator.credentials.store(new PasswordCredential({ id: matricula, password: senha, name: `${matricula} (GCA)` })).catch(() => {}); } catch {}
+  mostrarApp(res.nome_armazem, res.nome);
+}
+function mostrarApp(nomeArmazem, nome) {
+  $('telaLogin').classList.add('hidden'); $('telaApp').classList.remove('hidden');
+  $('appTitulo').textContent = nomeArmazem; $('appNome').textContent = nome || '';
+  carregar();
+  if (_poll) clearInterval(_poll);
+  // Várias pessoas contando juntas: a lista se atualiza a cada 6 s, menos com uma janela aberta
+  _poll = setInterval(() => { if (document.querySelectorAll('.folha-fundo:not(.hidden)').length === 0) carregar(); }, 6000);
+}
+
+async function carregar() {
+  const res = await api(`${BASE}/itens`);
+  if (_finalizando) return;
+  if (!res.ok) {
+    if (/finalizada|cancelada/.test(res.erro || '')) { mostrarFinal(res.erro); return; }
+    if (/Sessão|Token|Login/.test(res.erro || '')) { try { sessionStorage.removeItem('cm_sessao_' + TOKEN_LINK); } catch {} location.reload(); }
+    return;
+  }
+  _itens = res.itens; _marcasUsadas = res.marcas_usadas || [];
+  $('progressoTxt').textContent = `${res.contados} de ${res.total} contados`;
+  $('progressoFill').style.width = res.total ? `${(res.contados / res.total) * 100}%` : '0%';
+  renderLista();
+}
+
+function resumoMarcas(it) {
+  if (!it.linhas.length) return 'nenhum na prateleira';
+  return it.linhas.map(l => `${l.ca ? `CA ${l.ca} · ` : ''}${l.marca}: ${fmt(l.quantidade)}`).join(' | ');
+}
+function renderLista() {
+  const q = $('buscaInput').value.trim().toLowerCase();
+  let lista = _itens;
+  if (_filtro === 'pendentes') lista = lista.filter(i => i.total_contado == null);
+  if (_filtro === 'contados') lista = lista.filter(i => i.total_contado != null);
+  if (q) lista = lista.filter(i => (i.nome_item || '').toLowerCase().includes(q) || (i.codigo_item || '').toLowerCase().includes(q));
+  const cont = $('listaItens');
+  if (!lista.length) { cont.innerHTML = `<div class="vazio">${_itens.length ? 'Nenhum item com esse filtro.' : 'Nenhum item nesta contagem.'}</div>`; return; }
+  cont.innerHTML = lista.map(it => {
+    const contado = it.total_contado != null;
+    return `<div class="item ${contado ? 'contado' : ''}">
+      <span class="tx"><b>${esc(it.nome_item || '—')}</b>
+        <span class="sub">${esc(it.codigo_item || '')}${it.un_med ? ' · ' + esc(it.un_med) : ''}${it.usa_ca ? ` <span class="tag">${ic('i-shield', 'width:12px;height:12px')} conta pelo CA</span>` : ''}</span>
+        ${contado ? `<span class="st">${ic('i-check', 'width:15px;height:15px;vertical-align:-2px')} ${fmt(it.total_contado)} · ${esc(it.nome_contador || '')}</span><span class="marcas-mini">${esc(resumoMarcas(it))}</span>` : '<span class="st">Não contado</span>'}
+      </span>
+      <button class="btn peq ${contado ? '' : 'pri'}" data-contar="${esc(it.id)}">${contado ? 'Mudar' : 'Contar'}</button>
+    </div>`;
+  }).join('');
+}
+
+// ── Folha de contar um item ──
+function novaLinha(base = {}) { return { ca: base.ca || '', marca: base.marca || '', qtd: base.qtd ?? '', semCa: !!base.semCa, info: base.info || '', infoTipo: base.infoTipo || '' }; }
+function abrirContar(id) {
+  _item = _itens.find(i => i.id === id); if (!_item) return;
+  $('mItemNome').textContent = _item.nome_item || '—';
+  $('mItemCod').textContent = [_item.codigo_item, _item.un_med].filter(Boolean).join(' · ') + (_item.usa_ca ? ' · digite o CA que está na peça' : '');
+  _linhas = _item.linhas.length ? _item.linhas.map(l => novaLinha({ ca: l.ca, marca: l.marca, qtd: String(l.quantidade).replace('.', ','), semCa: _item.usa_ca && !l.ca }))
+    : [novaLinha()];
+  const at = _item.cas_cadastrados || [];
+  $('mAtalhos').classList.toggle('hidden', !at.length);
+  $('mAtalhosLista').innerHTML = at.map((c, i) => `<button type="button" data-atalho="${i}">CA ${esc(c.ca)}${c.marca ? ' · ' + esc(c.marca) : ''}</button>`).join('');
+  $('dlMarcas').innerHTML = [...new Set(['SEM MARCA', ..._marcasUsadas, ...at.map(c => c.marca).filter(Boolean)])].map(m => `<option value="${esc(m)}">`).join('');
+  $('mErro').classList.add('hidden');
+  renderLinhas();
+  $('modalContar').classList.remove('hidden');
+}
+function fecharContar() { $('modalContar').classList.add('hidden'); _item = null; _linhas = []; }
+const lerNum = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? NaN : Number(t); };
+
+function renderLinhas() {
+  const usaCa = _item?.usa_ca;
+  $('mLinhas').innerHTML = _linhas.map((l, i) => `
+    <div class="mlinha" data-i="${i}">
+      <div class="topo-m"><b>MARCA ${i + 1}</b>${_linhas.length > 1 ? `<button type="button" class="remover" data-remover="${i}" aria-label="Tirar esta marca">${ic('i-x')}</button>` : ''}</div>
+      ${usaCa ? `
+        <div class="campo"><label for="ca_${i}">CA da peça</label>
+          <div class="ca-l"><input class="txt" id="ca_${i}" data-campo="ca" inputmode="numeric" autocomplete="off" placeholder="Ex.: 38979" value="${esc(l.ca)}" ${l.semCa ? 'disabled' : ''}>
+          <button type="button" class="btn peq" data-consultar="${i}" ${l.semCa ? 'disabled' : ''}>Buscar</button></div></div>
+        <label class="sem-ca"><input type="checkbox" data-campo="semCa" ${l.semCa ? 'checked' : ''}> peça sem CA visível</label>` : ''}
+      <div class="campo"><label for="marca_${i}">Marca</label>
+        <input class="txt" id="marca_${i}" data-campo="marca" list="dlMarcas" autocomplete="off" placeholder="${usaCa ? 'Vem do CA (pode corrigir)' : 'Ex.: NUTRIEX, ou SEM MARCA'}" value="${esc(l.marca)}"></div>
+      ${l.info ? `<div class="info ${l.infoTipo}">${esc(l.info)}</div>` : ''}
+      <div class="campo"><label for="qtd_${i}">Quantidade desta marca</label>
+        <div class="qtd"><button type="button" data-passo="-1" aria-label="Menos um">−</button><input id="qtd_${i}" data-campo="qtd" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(l.qtd)}"><button type="button" data-passo="1" aria-label="Mais um">+</button></div></div>
+    </div>`).join('');
+  atualizarTotal();
+}
+function atualizarTotal() {
+  const t = _linhas.reduce((s, l) => { const n = lerNum(l.qtd); return s + (isNaN(n) ? 0 : n); }, 0);
+  $('mTotal').textContent = fmt(t);
+}
+async function consultarCa(i) {
+  const l = _linhas[i]; const n = String(l.ca || '').replace(/\D/g, '');
+  if (n.length < 3) { l.info = 'Digite o número do CA (está na etiqueta ou gravado na peça).'; l.infoTipo = 'warn'; renderLinhas(); return; }
+  l.info = 'Buscando o CA...'; l.infoTipo = ''; renderLinhas();
+  const r = await api(`${BASE}/ca/${encodeURIComponent(n)}?item=${encodeURIComponent(_item.id)}`);
+  if (!r.ok) { l.info = r.erro || 'Não foi possível consultar o CA.'; l.infoTipo = 'warn'; renderLinhas(); return; }
+  if (!r.encontrado) { l.info = r.aviso; l.infoTipo = 'warn'; renderLinhas(); return; }
+  if (r.marca && !l.marca) l.marca = r.marca;
+  const val = r.validade ? ` · válido até ${String(r.validade).split('-').reverse().join('/')}` : '';
+  l.info = `${r.marca || r.fabricante}${r.equipamento ? ' · ' + r.equipamento : ''}${val}${r.situacao && r.situacao !== 'VALIDO' ? ` · ${r.situacao.toLowerCase()} no MTE` : ''}`
+    + (r.do_item ? '' : ' · Este CA não está cadastrado para este item: confira se é a peça certa.');
+  l.infoTipo = r.do_item ? 'ok' : 'warn';
+  renderLinhas();
+}
+
+async function confirmarContar(zero) {
+  const erro = $('mErro'); erro.classList.add('hidden');
+  const linhas = [];
+  if (!zero) {
+    for (const [i, l] of _linhas.entries()) {
+      const qtd = lerNum(l.qtd);
+      const vazia = !l.ca && !l.marca && (isNaN(qtd) || qtd === 0);
+      if (vazia) continue;
+      if (isNaN(qtd) || qtd < 0) { erro.textContent = `Marca ${i + 1}: informe a quantidade.`; erro.classList.remove('hidden'); return; }
+      if (_item.usa_ca && !l.semCa && !String(l.ca).replace(/\D/g, '')) { erro.textContent = `Marca ${i + 1}: digite o CA da peça (ou marque "peça sem CA visível").`; erro.classList.remove('hidden'); return; }
+      if (!String(l.marca).trim()) { erro.textContent = `Marca ${i + 1}: digite a marca${_item.usa_ca ? ' (toque em Buscar para ela vir do CA)' : ''}.`; erro.classList.remove('hidden'); return; }
+      linhas.push({ ca: l.semCa ? '' : String(l.ca).replace(/\D/g, ''), marca: String(l.marca).trim(), quantidade: qtd, sem_ca: !!l.semCa });
+    }
+    if (!linhas.length || linhas.every(l => l.quantidade === 0)) { erro.textContent = 'Lance pelo menos uma marca com quantidade, ou toque em "Não tem nenhum na prateleira".'; erro.classList.remove('hidden'); return; }
+  }
+  const btn = zero ? $('mZero') : $('mConfirmar'); btn.disabled = true;
+  const res = await api(`${BASE}/contar`, { method: 'POST', body: JSON.stringify({ item_linha_id: _item.id, linhas, zero: !!zero }) });
+  btn.disabled = false;
+  if (!res.ok) { erro.textContent = res.erro || 'Não foi possível gravar.'; erro.classList.remove('hidden'); return; }
+  toast(zero ? 'Gravado: nenhum na prateleira.' : `Gravado: ${fmt(res.total)} no total.`);
+  fecharContar(); carregar();
+}
+
+// ── Item fora da lista ──
+let _foraTimer = null;
+async function buscarFora() {
+  const q = $('foraBusca').value.trim();
+  if (q.length < 3) { $('foraRes').innerHTML = '<p class="muted">Digite pelo menos 3 letras.</p>'; return; }
+  const r = await api(`${BASE}/buscar-item?q=${encodeURIComponent(q)}`);
+  const lista = r?.data || [];
+  $('foraRes').innerHTML = lista.length ? lista.map(i => `<button type="button" data-fora="${esc(i.id)}" data-na-lista="${i.na_lista ? 1 : 0}"><b>${esc(i.descricao)}</b><small>${esc(i.codigo || '')}${i.na_lista ? ' · já está na lista' : ''}</small></button>`).join('')
+    : '<p class="muted">Nada encontrado no cadastro.</p>';
+}
+async function adicionarFora(itemId) {
+  const r = await api(`${BASE}/adicionar-item`, { method: 'POST', body: JSON.stringify({ item_id: itemId }) });
+  if (!r.ok) { toast(r.erro || 'Não foi possível adicionar.'); return; }
+  $('modalFora').classList.add('hidden');
+  await carregar();
+  abrirContar(r.id);
+}
+
+// ── Finalizar ──
+function tentarFinalizar() {
+  const faltam = _itens.filter(i => i.total_contado == null).length;
+  $('finTexto').textContent = (faltam > 0 ? `Ainda faltam ${faltam} ${faltam === 1 ? 'item' : 'itens'} sem contagem: ${faltam === 1 ? 'vai entrar' : 'vão entrar'} como 0 (nenhum na prateleira). ` : '')
+    + 'Depois de finalizar ninguém conta mais nada por este link.';
+  $('modalFinalizar').classList.remove('hidden');
+}
+async function finalizar() {
+  const btn = $('btnFinSim'); btn.disabled = true; _finalizando = true;
+  const r = await api(`${BASE}/finalizar`, { method: 'POST' });
+  btn.disabled = false;
+  if (!r.ok) { _finalizando = false; $('modalFinalizar').classList.add('hidden'); toast(r.erro || 'Não foi possível finalizar.'); carregar(); return; }
+  $('modalFinalizar').classList.add('hidden');
+  mostrarFinal(`${fmt(r.itens)} itens, ${fmt(r.com_estoque)} com estoque, ${fmt(r.marcas)} marcas lançadas, ${fmt(r.pecas)} peças no total.`);
+}
+function mostrarFinal(msg) {
+  if (_poll) clearInterval(_poll);
+  ['telaApp', 'telaLogin'].forEach(id => $(id).classList.add('hidden'));
+  $('telaFinal').classList.remove('hidden');
+  $('telaFinalResumo').textContent = msg;
+}
+
+// ── Eventos ──
+$('formLogin').addEventListener('submit', (e) => { e.preventDefault(); fazerLogin(); });
+$('buscaInput').addEventListener('input', renderLista);
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-filtro]'); if (!b) return;
+  _filtro = b.dataset.filtro; document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', String(c === b))); renderLista();
+});
+$('listaItens').addEventListener('click', (e) => { const b = e.target.closest('[data-contar]'); if (b) abrirContar(b.dataset.contar); });
+$('btnAtualizar').addEventListener('click', () => { carregar(); toast('Lista atualizada.'); });
+$('btnFinalizar').addEventListener('click', tentarFinalizar);
+$('btnFinVoltar').addEventListener('click', () => $('modalFinalizar').classList.add('hidden'));
+$('btnFinSim').addEventListener('click', finalizar);
+$('mCancelar').addEventListener('click', fecharContar);
+$('mConfirmar').addEventListener('click', () => confirmarContar(false));
+$('mZero').addEventListener('click', () => confirmarContar(true));
+$('mAdd').addEventListener('click', () => { _linhas.push(novaLinha()); renderLinhas(); setTimeout(() => { const el = $(`${_item.usa_ca ? 'ca' : 'marca'}_${_linhas.length - 1}`); el?.focus(); }, 50); });
+$('mAtalhosLista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-atalho]'); if (!b) return;
+  const c = (_item.cas_cadastrados || [])[Number(b.dataset.atalho)]; if (!c) return;
+  if (_linhas.some(l => String(l.ca) === String(c.ca))) { toast(`O CA ${c.ca} já está lançado.`); return; }
+  const vazia = _linhas.findIndex(l => !l.ca && !l.marca && !String(l.qtd).trim());
+  const nova = novaLinha({ ca: c.ca, marca: c.marca, info: c.marca ? `${c.marca} · CA cadastrado para este item` : '', infoTipo: 'ok' });
+  if (vazia >= 0) _linhas[vazia] = nova; else _linhas.push(nova);
+  renderLinhas();
+  setTimeout(() => $(`qtd_${vazia >= 0 ? vazia : _linhas.length - 1}`)?.focus(), 50);
+});
+$('mLinhas').addEventListener('input', (e) => {
+  const box = e.target.closest('.mlinha'); if (!box) return;
+  const l = _linhas[Number(box.dataset.i)]; const campo = e.target.dataset.campo;
+  if (campo === 'ca') { l.ca = e.target.value; }
+  else if (campo === 'marca') l.marca = e.target.value.toUpperCase();
+  else if (campo === 'qtd') { l.qtd = e.target.value; atualizarTotal(); }
+});
+$('mLinhas').addEventListener('change', (e) => {
+  const box = e.target.closest('.mlinha'); if (!box) return;
+  const i = Number(box.dataset.i); const l = _linhas[i];
+  if (e.target.dataset.campo === 'semCa') { l.semCa = e.target.checked; if (l.semCa) { l.ca = ''; l.info = ''; } renderLinhas(); }
+  if (e.target.dataset.campo === 'ca' && String(l.ca).replace(/\D/g, '').length >= 3) consultarCa(i);
+  if (e.target.dataset.campo === 'marca') { e.target.value = l.marca; }
+});
+$('mLinhas').addEventListener('click', (e) => {
+  const rem = e.target.closest('[data-remover]');
+  if (rem) { _linhas.splice(Number(rem.dataset.remover), 1); if (!_linhas.length) _linhas.push(novaLinha()); renderLinhas(); return; }
+  const cons = e.target.closest('[data-consultar]');
+  if (cons) { consultarCa(Number(cons.dataset.consultar)); return; }
+  const p = e.target.closest('[data-passo]');
+  if (p) {
+    const box = p.closest('.mlinha'); const l = _linhas[Number(box.dataset.i)];
+    const n = lerNum(l.qtd); l.qtd = String(Math.max(0, (isNaN(n) ? 0 : n) + Number(p.dataset.passo))).replace('.', ',');
+    box.querySelector('[data-campo="qtd"]').value = l.qtd; atualizarTotal();
+  }
+});
+$('mLinhas').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const box = e.target.closest('.mlinha'); if (!box) return;
+  e.preventDefault();
+  if (e.target.dataset.campo === 'ca') consultarCa(Number(box.dataset.i));
+});
+$('btnForaLista').addEventListener('click', () => { $('foraBusca').value = ''; $('foraRes').innerHTML = ''; $('modalFora').classList.remove('hidden'); setTimeout(() => $('foraBusca').focus(), 50); });
+$('foraBusca').addEventListener('input', () => { clearTimeout(_foraTimer); _foraTimer = setTimeout(buscarFora, 350); });
+$('foraRes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fora]'); if (!b) return;
+  if (b.dataset.naLista === '1') { $('modalFora').classList.add('hidden'); abrirContar(_itens.find(i => i.item_id === b.dataset.fora)?.id || `${''}`); return; }
+  adicionarFora(b.dataset.fora);
+});
+$('foraFechar').addEventListener('click', () => $('modalFora').classList.add('hidden'));
+document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') { _item = null; _linhas = []; } } }));
+
+iniciar();
+</script>
+</body>
+</html>

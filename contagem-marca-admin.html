@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GCA Contagem por marca (migração)</title>
+<link rel="icon" type="image/png" href="./icon-v3.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+<!-- Contagem por marca (15/12/2026) — tela provisória da migração para os códigos novos do Protheus.
+     Usa o login do GCA (gca_token). Cria a contagem do armazém, gera o link ("Iniciar contagem": o armazém segue atendendo),
+     trava o armazém só na hora da virada ("Travar para a virada"),
+     acompanha e confere cada marca contada contra a planilha de códigos novos: tem código / cadastrar / dúvida. -->
+<style>
+[hidden]{display:none!important}
+:root{
+  --bg:#f4f5f9; --surface:#fff; --surface-2:#f8fafc; --line:#e2e8f0; --line-2:#cbd5e1;
+  --fg:#0f172a; --fg-2:#334155; --fg-3:#475569;
+  --accent:#4f46e5; --accent-soft:#eef2ff; --accent-text:#4338ca;
+  --ok:#166534; --ok-bg:#f0fdf4; --ok-line:#86efac;
+  --warn:#92400e; --warn-bg:#fffbeb; --warn-line:#fcd34d;
+  --bad:#b91c1c; --bad-bg:#fef2f2; --bad-line:#fca5a5;
+  --f:'DM Sans',-apple-system,'Segoe UI',Roboto,sans-serif; --r:12px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0a0a0f; --surface:#0f0f17; --surface-2:#12121b; --line:#1e1e2e; --line-2:#2a2a3e;
+  --fg:#f1f5f9; --fg-2:#cbd5e1; --fg-3:#94a3b8;
+  --accent:#6366f1; --accent-soft:#1e1b4b; --accent-text:#a5b4fc;
+  --ok:#86efac; --ok-bg:#07160d; --ok-line:#14532d;
+  --warn:#fcd34d; --warn-bg:#1c1300; --warn-line:#5c4207;
+  --bad:#fca5a5; --bad-bg:#1c0a0a; --bad-line:#7f1d1d; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--f);font-size:14px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.ic{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.topo{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5}
+.topo img{height:28px}
+.topo .t{flex:1;display:flex;flex-direction:column}
+.topo .t b{font-size:16px}
+.topo .t small{color:var(--fg-3);font-size:12px}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 24px 60px;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:15px;display:flex;align-items:center;gap:8px}
+.muted{color:var(--fg-3);font-size:13px;line-height:1.45}
+.linha{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--fg-2);font-weight:600;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.perigo{border-color:var(--bad-line);color:var(--bad)}
+.btn.peq{height:30px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+select,input.txt{height:38px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);padding:0 10px}
+.aviso{padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45;display:flex;gap:8px;align-items:flex-start}
+.aviso.warn{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn)}
+.aviso.ok{background:var(--ok-bg);border:1px solid var(--ok-line);color:var(--ok)}
+.aviso.bad{background:var(--bad-bg);border:1px solid var(--bad-line);color:var(--bad)}
+.aviso.info{background:var(--surface-2);border:1px solid var(--line-2);color:var(--fg-2)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface-2)}
+.kpi small{display:block;color:var(--fg-3);font-size:12px;font-weight:600}
+.kpi b{font-size:22px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--fg-2);font-size:12px;font-weight:600}
+.chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.link-box{display:flex;gap:8px;align-items:center}
+.link-box input{flex:1;min-width:0}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:var(--fg-3);text-align:left;padding:8px;border-bottom:1px solid var(--line-2);background:var(--surface-2)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.item-h td{background:var(--surface-2);border-top:2px solid var(--line-2)}
+tr.item-h b{font-size:13px}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dif-pos{color:var(--ok);font-weight:700}
+.dif-neg{color:var(--bad);font-weight:700}
+.sit{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.sit.TEM_CODIGO{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok-line)}
+.sit.CADASTRAR{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad-line)}
+.sit.DUVIDA{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-line)}
+.sit.sug{border-style:dashed;opacity:.85}
+.cod{font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:700}
+.desc-p{font-size:12px;color:var(--fg-3)}
+.nota{font-size:12px;color:var(--warn)}
+.acoes{display:flex;gap:4px;flex-wrap:wrap}
+.fundo{position:fixed;inset:0;background:rgba(2,6,23,.5);display:flex;align-items:center;justify-content:center;z-index:20}
+.janela{background:var(--surface);border-radius:14px;width:min(680px,94vw);max-height:86vh;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+.opcoes{display:flex;flex-direction:column;gap:6px}
+.opcoes button{text-align:left;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);display:flex;gap:10px;align-items:baseline}
+.opcoes button:hover{border-color:var(--accent)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:60;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600}
+.vazio{padding:24px;text-align:center;color:var(--fg-3);border:1px dashed var(--line-2);border-radius:12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+</svg>
+
+<header class="topo">
+  <img src="./logo-gca.png" alt="GCA">
+  <div class="t"><b>Contagem por marca</b><small>Migração para os códigos novos do Protheus (um código por marca)</small></div>
+  <span class="muted" id="quem"></span>
+  <a class="btn" href="./index.html"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg> Voltar ao GCA</a>
+</header>
+
+<main class="wrap" id="app">
+  <div class="aviso bad" id="semLogin" hidden>Entre no GCA primeiro (nesta mesma janela do navegador) e depois abra esta página de novo.</div>
+
+  <section class="card" id="cardCodigos">
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg> Planilha de códigos novos do Protheus</h2>
+    <p class="muted" id="codStatus">—</p>
+    <div class="linha" id="codAcoes" hidden>
+      <label class="btn"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Importar planilha (Excel)<input type="file" id="codArquivo" accept=".xlsx,.xls,.csv" hidden></label>
+      <span class="muted">Colunas CODIGO e DESCRIÇÃO (pode ser a planilha do Protheus como vem). Importar de novo atualiza.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Contagem do armazém</h2>
+    <div class="linha"><label for="selArmazem" class="muted">Armazém</label><select id="selArmazem"></select></div>
+    <div id="estado"></div>
+  </section>
+
+  <section class="card" id="cardResultado" hidden>
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Resultado e códigos novos</h2>
+    <div class="kpis" id="kpis"></div>
+    <div class="linha">
+      <div class="chips" id="filtros"></div>
+      <input class="txt" id="busca" placeholder="Buscar item, marca, CA ou código" style="flex:1;min-width:220px">
+      <button class="btn" id="btnAceitar" hidden><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Aceitar as sugestões certas</button>
+      <button class="btn" id="btnExcel"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Baixar Excel</button>
+    </div>
+    <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir.</p>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Item / marca</th><th>CA</th><th class="num">Saldo GCA</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num" title="Entrou (+) ou saiu (−) no GCA depois que o item foi contado. É descontado na virada.">Mexeu depois</th><th>Situação</th><th>Código novo</th><th></th></tr></thead>
+      <tbody id="tabela"></tbody>
+    </table></div>
+  </section>
+</main>
+
+<div class="fundo" id="janela" hidden><div class="janela" role="dialog" aria-modal="true" id="janelaConteudo"></div></div>
+
+<script>
+const API = 'https://gca-backend-production.up.railway.app';
+const TOKEN = (() => { try { return localStorage.getItem('gca_token') || ''; } catch { return ''; } })();
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const dataHora = (iso) => iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const ROT = { TEM_CODIGO: 'Tem código', CADASTRAR: 'Cadastrar', DUVIDA: 'Dúvida' };
+const STATUS = { ABERTA: 'Aberta (ainda não começou)', CONTANDO: 'Contando — o armazém segue atendendo', CONTADA: 'Contagem finalizada — aguardando a virada', VIRADA: 'Virada feita', CANCELADA: 'Cancelada' };
+
+let _painel = null, _det = null, _filtro = 'todos', _timer = null;
+
+async function api(path, opts = {}) {
+  try {
+    const r = await fetch(API + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN, ...(opts.headers || {}) } });
+    return await r.json().catch(() => ({ ok: false, erro: 'Erro de resposta' }));
+  } catch { return { ok: false, erro: 'Sem conexão com o servidor.' }; }
+}
+function toast(m) { document.querySelector('.toast')?.remove(); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 3800); }
+
+async function iniciar() {
+  if (!TOKEN) { $('semLogin').hidden = false; document.querySelectorAll('.card').forEach(c => c.hidden = true); return; }
+  try { const u = JSON.parse(localStorage.getItem('gca_usuario') || '{}'); $('quem').textContent = u.nome || u.username || ''; } catch {}
+  await carregarPainel();
+  const salvo = sessionStorage.getItem('cm_armazem');
+  if (salvo && _painel.armazens.some(a => a.id === salvo)) $('selArmazem').value = salvo;
+  mudarArmazem();
+}
+
+async function carregarPainel() {
+  const r = await api('/contagem-marca/painel');
+  if (!r.ok) { $('estado').innerHTML = `<div class="aviso bad">${esc(r.erro || 'Não foi possível carregar.')}</div>`; if (/Token|token|Sessão/.test(r.erro || '')) $('semLogin').hidden = false; return; }
+  _painel = r;
+  const sel = $('selArmazem'); const atual = sel.value;
+  sel.innerHTML = r.armazens.map(a => `<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('');
+  if (atual) sel.value = atual;
+  const c = r.codigos;
+  $('codStatus').textContent = c.total ? `${fmt(c.total)} códigos importados${c.importado_em ? ` (última importação ${dataHora(c.importado_em)} por ${c.importado_por || '—'})` : ''}.`
+    : 'Nenhum código importado ainda. Sem a planilha, a contagem funciona, mas a conferência dos códigos fica parada.';
+  $('codAcoes').hidden = !r.pode_administrar;
+}
+
+function contagemAtual() {
+  const arm = $('selArmazem').value;
+  const lista = (_painel?.contagens || []).filter(c => c.armazem_id === arm);
+  return { atual: lista.find(c => ['ABERTA', 'CONTANDO', 'CONTADA', 'VIRADA'].includes(c.status)) || null, anteriores: lista.filter(c => c.status === 'CANCELADA') };
+}
+
+async function mudarArmazem() {
+  sessionStorage.setItem('cm_armazem', $('selArmazem').value);
+  clearInterval(_timer); _det = null;
+  renderEstado();
+  const { atual } = contagemAtual();
+  if (atual && atual.status !== 'ABERTA') { await carregarDetalhe(atual.id); if (atual.status === 'CONTANDO') _timer = setInterval(() => { if ($('janela').hidden) carregarDetalhe(atual.id); }, 15000); }
+  else $('cardResultado').hidden = true;
+}
+
+function renderEstado() {
+  const { atual, anteriores } = contagemAtual();
+  const adm = _painel?.pode_administrar;
+  let h = '';
+  if (!atual) {
+    h = `<p class="muted">Este armazém ainda não tem contagem por marca.</p>
+      ${adm ? '<div class="linha"><button class="btn pri" id="btnCriar">Criar contagem por marca</button><span class="muted">Cria a lista com os itens de hoje e o link. Nada fica bloqueado até alguém apertar "Iniciar contagem".</span></div>' : ''}`;
+  } else {
+    const linkBox = atual.link ? `<div class="link-box"><input class="txt" readonly value="${esc(atual.link)}" id="linkTxt" aria-label="Link da contagem"><button class="btn" id="btnCopiar"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg> Copiar link</button></div>` : '';
+    const travado = !!atual.congelado_em && ['CONTANDO', 'CONTADA'].includes(atual.status);
+    h = `<div class="aviso ${atual.status === 'VIRADA' ? 'ok' : travado ? 'warn' : 'info'}"><svg class="ic" aria-hidden="true"><use href="#${travado ? 'i-lock' : 'i-unlock'}"/></svg><span><b>${esc(STATUS[atual.status] || atual.status)}${travado ? ' · ARMAZÉM TRAVADO para a virada' : ''}</b><br>
+      Criada ${dataHora(atual.gerado_em)} por ${esc(atual.gerado_por || '—')}${atual.iniciado_em ? ` · iniciada ${dataHora(atual.iniciado_em)} por ${esc(atual.iniciado_por || '—')}` : ''}${atual.finalizado_em ? ` · finalizada ${dataHora(atual.finalizado_em)} por ${esc(atual.finalizado_por || '—')}` : ''}${travado ? ` · travada ${dataHora(atual.congelado_em)} por ${esc(atual.congelado_por || '—')}` : ''}</span></div>
+      ${linkBox}
+      <div class="linha">
+        ${adm && atual.status === 'ABERTA' ? '<button class="btn pri" id="btnIniciar"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Iniciar contagem</button>' : ''}
+        ${adm && ['CONTANDO', 'CONTADA'].includes(atual.status) && !travado ? '<button class="btn" id="btnTravar"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Travar o armazém para a virada</button>' : ''}
+        ${adm && travado ? '<button class="btn" id="btnDestravar"><svg class="ic" aria-hidden="true"><use href="#i-unlock"/></svg> Destravar</button>' : ''}
+        ${adm && ['ABERTA', 'CONTANDO', 'CONTADA'].includes(atual.status) ? '<button class="btn perigo" id="btnCancelar">Cancelar contagem</button>' : ''}
+      </div>
+      ${atual.status === 'ABERTA' ? '<p class="muted">Quem conta usa o mesmo acesso do portal de solicitação, com "pode inventário" marcado. O link só abre depois de "Iniciar contagem". O armazém continua atendendo durante a contagem.</p>' : ''}
+      ${['CONTANDO', 'CONTADA'].includes(atual.status) && !travado ? '<p class="muted">O armazém segue atendendo. Cada item guarda o saldo do momento em que foi contado; o que entrar ou sair depois aparece na coluna "Mexeu depois" e é descontado na virada.</p>' : ''}
+      ${travado ? '<p class="muted">Travado: nada entra nem sai deste armazém até a virada (sem liberação de urgência). "Destravar" devolve o armazém ao atendimento normal, sem perder a contagem.</p>' : ''}`;
+  }
+  if (anteriores.length) h += `<p class="muted">Canceladas antes: ${anteriores.map(c => `${dataHora(c.cancelado_em)} por ${esc(c.cancelado_por || '—')} (${esc(c.motivo_cancelamento || '')})`).join('; ')}</p>`;
+  $('estado').innerHTML = h;
+  $('btnCriar')?.addEventListener('click', criar);
+  $('btnIniciar')?.addEventListener('click', () => iniciarContagem(atual));
+  $('btnTravar')?.addEventListener('click', () => travarArmazem(atual, true));
+  $('btnDestravar')?.addEventListener('click', () => travarArmazem(atual, false));
+  $('btnCancelar')?.addEventListener('click', () => cancelar(atual));
+  $('btnCopiar')?.addEventListener('click', () => { navigator.clipboard?.writeText($('linkTxt').value).then(() => toast('Link copiado.')).catch(() => { $('linkTxt').select(); toast('Selecione e copie o link.'); }); });
+}
+
+async function criar() {
+  const nome = $('selArmazem').selectedOptions[0]?.textContent || '';
+  if (!confirm(`Criar a contagem por marca de ${nome}?`)) return;
+  const b = $('btnCriar'); b.disabled = true;
+  const r = await api('/contagem-marca/criar', { method: 'POST', body: JSON.stringify({ armazem_id: $('selArmazem').value }) });
+  b.disabled = false;
+  if (!r.ok) { toast(r.erro || 'Não foi possível criar.'); return; }
+  toast(`Contagem criada com ${fmt(r.itens)} itens.`);
+  await carregarPainel(); mudarArmazem();
+}
+async function iniciarContagem(c) {
+  if (!confirm(`Iniciar a contagem de ${c.nome_armazem}?\n\nO link passa a abrir. O armazém CONTINUA atendendo: o que entrar ou sair depois que cada item for contado é descontado na virada.`)) return;
+  const r = await api(`/contagem-marca/${encodeURIComponent(c.id)}/iniciar`, { method: 'POST' });
+  if (!r.ok) { toast(r.erro || 'Não foi possível iniciar.'); return; }
+  toast('Contagem iniciada: o link já abre.');
+  await carregarPainel(); mudarArmazem();
+}
+async function travarArmazem(c, travar) {
+  const msg = travar
+    ? `Travar ${c.nome_armazem} para a virada?\n\nNada entra nem sai deste armazém (atendimento, entrada, saída, transferência) até a virada. Não há liberação de urgência. Use depois do expediente, na hora de virar.`
+    : `Destravar ${c.nome_armazem}?\n\nO armazém volta a atender do jeito de hoje. A contagem continua guardada.`;
+  if (!confirm(msg)) return;
+  const r = await api(`/contagem-marca/${encodeURIComponent(c.id)}/${travar ? 'travar' : 'destravar'}`, { method: 'POST' });
+  if (!r.ok) { toast(r.erro || 'Não foi possível.'); return; }
+  toast(travar ? 'Armazém travado para a virada.' : 'Armazém destravado.');
+  await carregarPainel(); mudarArmazem();
+}
+async function cancelar(c) {
+  const motivo = prompt(`Cancelar a contagem de ${c.nome_armazem}? O armazém volta a funcionar do jeito de hoje e o que foi contado fica só como registro.\n\nMotivo:`);
+  if (motivo == null) return;
+  const r = await api(`/contagem-marca/${encodeURIComponent(c.id)}/cancelar`, { method: 'POST', body: JSON.stringify({ motivo }) });
+  if (!r.ok) { toast(r.erro || 'Não foi possível cancelar.'); return; }
+  toast('Contagem cancelada.');
+  await carregarPainel(); mudarArmazem();
+}
+
+// ── Resultado ──
+async function carregarDetalhe(id) {
+  const r = await api(`/contagem-marca/${encodeURIComponent(id)}`);
+  if (!r.ok) { toast(r.erro || 'Não foi possível carregar o resultado.'); return; }
+  _det = r; $('cardResultado').hidden = false;
+  $('btnAceitar').hidden = !_painel?.pode_administrar || !r.codigos_importados;
+  renderResultado();
+}
+const sitDe = (l) => l.situacao || l.sugestao?.situacao || null;
+const codDe = (l) => l.situacao ? l.codigo_protheus : (l.sugestao?.situacao === 'TEM_CODIGO' ? l.sugestao.codigo : null);
+
+function renderResultado() {
+  const itens = _det.itens;
+  const contados = itens.filter(i => i.total_contado != null);
+  const linhas = itens.flatMap(i => i.linhas);
+  const cont = (s) => linhas.filter(l => sitDe(l) === s).length;
+  const semConf = linhas.filter(l => !l.situacao).length;
+  const comDif = contados.filter(i => i.diferenca).length;
+  const mexeram = contados.filter(i => i.mexeu_depois).length;
+  $('kpis').innerHTML = [
+    ['Itens contados', `${fmt(contados.length)} de ${fmt(itens.length)}`], ['Marcas lançadas', fmt(linhas.length)],
+    ['Itens com diferença', fmt(comDif)], ['Mexeram depois de contados', fmt(mexeram)], ['Tem código', fmt(cont('TEM_CODIGO'))], ['Cadastrar', fmt(cont('CADASTRAR'))],
+    ['Dúvida', fmt(cont('DUVIDA'))], ['Sem conferência', fmt(semConf)],
+  ].map(([t, v]) => `<div class="kpi"><small>${t}</small><b>${v}</b></div>`).join('');
+  const F = [['todos', 'Todos'], ['TEM_CODIGO', 'Tem código'], ['CADASTRAR', 'Cadastrar'], ['DUVIDA', 'Dúvida'], ['semconf', 'Sem conferência'], ['dif', 'Com diferença'], ['mexeu', 'Mexeu depois'], ['naocontado', 'Não contados']];
+  $('filtros').innerHTML = F.map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${_filtro === k}">${t}</button>`).join('');
+
+  const q = $('busca').value.trim().toUpperCase();
+  const casaBusca = (i, l) => !q || `${i.nome_item} ${i.codigo_item || ''} ${l ? `${l.marca} ${l.ca || ''} ${codDe(l) || ''}` : ''}`.toUpperCase().includes(q);
+  const casaFiltro = (i, l) => {
+    if (_filtro === 'todos') return true;
+    if (_filtro === 'dif') return !!i.diferenca;
+    if (_filtro === 'mexeu') return !!i.mexeu_depois;
+    if (_filtro === 'naocontado') return i.total_contado == null;
+    if (!l) return false;
+    if (_filtro === 'semconf') return !l.situacao;
+    return sitDe(l) === _filtro;
+  };
+  let h = '';
+  const adm = _painel?.pode_administrar;
+  for (const i of itens) {
+    const ls = i.linhas.filter(l => casaFiltro(i, l) && casaBusca(i, l));
+    const itemPassa = (['todos', 'dif', 'mexeu', 'naocontado'].includes(_filtro) && casaFiltro(i, null) && (casaBusca(i, null) || ls.length));
+    if (!ls.length && !itemPassa) continue;
+    const dif = i.diferenca;
+    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}</div></td>
+      <td class="num">${fmt(i.saldo_gca)}</td><td class="num">${i.total_contado == null ? '<span class="muted">não contado</span>' : fmt(i.total_contado)}</td>
+      <td class="num ${dif > 0 ? 'dif-pos' : dif < 0 ? 'dif-neg' : ''}">${dif == null ? '' : (dif > 0 ? '+' : '') + fmt(dif)}</td>
+      <td class="num">${i.mexeu_depois ? (i.mexeu_depois > 0 ? '+' : '') + fmt(i.mexeu_depois) : ''}</td><td colspan="3"></td></tr>`;
+    for (const l of (['todos', 'dif', 'mexeu', 'naocontado'].includes(_filtro) ? i.linhas.filter(x => casaBusca(i, x) || casaBusca(i, null)) : ls)) {
+      const s = sitDe(l); const cod = codDe(l);
+      const descCod = l.situacao ? l.descricao_protheus : (l.sugestao?.opcoes || []).find(o => o.codigo === cod)?.descricao;
+      h += `<tr><td style="padding-left:22px">${esc(l.marca)}</td><td>${esc(l.ca || '')}</td><td></td><td class="num">${fmt(l.quantidade)}</td><td></td><td></td>
+        <td>${s ? `<span class="sit ${s} ${l.situacao ? '' : 'sug'}">${ROT[s]}${l.situacao ? '' : ' (sugestão)'}</span>` : '<span class="muted">—</span>'}
+          ${!l.situacao && l.sugestao?.nota ? `<div class="nota">${esc(l.sugestao.nota)}</div>` : ''}
+          ${l.situacao && l.conferido_por ? `<div class="desc-p">${esc(l.conferido_por)}</div>` : ''}</td>
+        <td>${cod ? `<span class="cod">${esc(cod)}</span><div class="desc-p">${esc(descCod || '')}</div>` : ''}
+          ${!cod && s === 'DUVIDA' && (l.sugestao?.opcoes || []).length ? `<div class="desc-p">${l.sugestao.opcoes.slice(0, 3).map(o => `${esc(o.codigo)} ${esc(o.descricao)}`).join('<br>')}</div>` : ''}</td>
+        <td>${adm ? `<div class="acoes"><button class="btn peq" data-acao="codigo" data-l="${l.id}">Tem código</button><button class="btn peq" data-acao="CADASTRAR" data-l="${l.id}">Cadastrar</button><button class="btn peq" data-acao="DUVIDA" data-l="${l.id}">Dúvida</button>${l.situacao ? `<button class="btn peq" data-acao="limpar" data-l="${l.id}" title="Volta para a sugestão">Desfazer</button>` : ''}</div>` : ''}</td></tr>`;
+    }
+  }
+  $('tabela').innerHTML = h || '<tr><td colspan="9"><div class="vazio">Nada com esse filtro.</div></td></tr>';
+}
+
+function acharLinha(id) { for (const i of _det.itens) for (const l of i.linhas) if (String(l.id) === String(id)) return { i, l }; return null; }
+async function gravarCodigo(linhaId, corpo) {
+  const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/linhas/${linhaId}/codigo`, { method: 'POST', body: JSON.stringify(corpo) });
+  if (!r.ok) { toast(r.erro || 'Não foi possível gravar.'); return false; }
+  await carregarDetalhe(_det.contagem.id); return true;
+}
+function abrirEscolherCodigo(linhaId) {
+  const a = acharLinha(linhaId); if (!a) return;
+  const { i, l } = a;
+  const opc = l.sugestao?.opcoes || [];
+  $('janelaConteudo').innerHTML = `<b style="font-size:15px">Código novo para ${esc(i.nome_item)} — ${esc(l.marca)}${l.ca ? ` (CA ${esc(l.ca)})` : ''}</b>
+    ${opc.length ? `<p class="muted">Sugestões da planilha:</p><div class="opcoes">${opc.map(o => `<button type="button" data-cod="${esc(o.codigo)}"><span class="cod">${esc(o.codigo)}</span><span>${esc(o.descricao)}</span></button>`).join('')}</div>` : '<p class="muted">Nenhuma sugestão. Procure na planilha:</p>'}
+    <input class="txt" id="jBusca" placeholder="Procurar na planilha (nome, marca, CA ou código)" autocomplete="off">
+    <div class="opcoes" id="jRes"></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Fechar</button></div>`;
+  $('janela').hidden = false;
+  setTimeout(() => $('jBusca').focus(), 50);
+  let t = null;
+  $('jBusca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+    const q = $('jBusca').value.trim(); if (q.length < 2) { $('jRes').innerHTML = ''; return; }
+    const r = await api(`/contagem-marca/codigos/buscar?q=${encodeURIComponent(q)}`);
+    $('jRes').innerHTML = (r.data || []).map(o => `<button type="button" data-cod="${esc(o.codigo)}"><span class="cod">${esc(o.codigo)}</span><span>${esc(o.descricao)}</span></button>`).join('') || '<p class="muted">Nada encontrado.</p>';
+  }, 300); });
+  $('janelaConteudo').onclick = async (e) => {
+    const b = e.target.closest('[data-cod]');
+    if (b) { const ok = await gravarCodigo(linhaId, { situacao: 'TEM_CODIGO', codigo_protheus: b.dataset.cod }); if (ok) { $('janela').hidden = true; toast(`Vinculado ao ${b.dataset.cod}.`); } }
+    if (e.target.closest('#jFechar')) $('janela').hidden = true;
+  };
+}
+
+// ── Importar a planilha de códigos ──
+function carregarSheetJS() {
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => erro(new Error('Não foi possível carregar o leitor de Excel.')); document.head.appendChild(s); });
+}
+const semAc = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/�/g, '').toUpperCase().trim();
+async function importarCodigos(arquivo) {
+  try {
+    await carregarSheetJS();
+    const wb = XLSX.read(await arquivo.arrayBuffer(), { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+    const iCab = linhas.findIndex(r => r.some(c => semAc(c) === 'CODIGO') && r.some(c => semAc(c).startsWith('DESCRI')));
+    if (iCab < 0) { toast('Não achei as colunas CODIGO e DESCRIÇÃO na primeira aba.'); return; }
+    const cab = linhas[iCab].map(semAc);
+    const col = (pred) => cab.findIndex(pred);
+    const cCod = col(c => c === 'CODIGO'), cDesc = col(c => c.startsWith('DESCRI')), cGrupo = col(c => c === 'GRUPO'), cTipo = col(c => c === 'TIPO'), cUn = col(c => c.startsWith('UNIDADE') || c === 'UM' || c === 'UN');
+    const dados = linhas.slice(iCab + 1).map(r => ({ codigo: String(r[cCod] || '').trim(), descricao: String(r[cDesc] || '').trim(), grupo: cGrupo >= 0 ? String(r[cGrupo] || '').trim() : '', tipo: cTipo >= 0 ? String(r[cTipo] || '').trim() : '', un: cUn >= 0 ? String(r[cUn] || '').trim() : '' }))
+      .filter(d => d.codigo && d.descricao);
+    if (!dados.length) { toast('A planilha não tem linhas com código e descrição.'); return; }
+    if (!confirm(`Importar ${fmt(dados.length)} códigos da planilha "${arquivo.name}"? Os que já existem são atualizados.`)) return;
+    let gravadas = 0, ignoradas = 0;
+    for (let k = 0; k < dados.length; k += 1000) {
+      toast(`Importando... ${fmt(Math.min(k + 1000, dados.length))} de ${fmt(dados.length)}`);
+      const r = await api('/contagem-marca/codigos/importar', { method: 'POST', body: JSON.stringify({ linhas: dados.slice(k, k + 1000) }) });
+      if (!r.ok) { toast(r.erro || 'Erro ao importar.'); return; }
+      gravadas += r.gravadas; ignoradas += r.ignoradas;
+    }
+    toast(`Planilha importada: ${fmt(gravadas)} códigos${ignoradas ? `, ${fmt(ignoradas)} linhas ignoradas` : ''}.`);
+    await carregarPainel();
+    if (_det) await carregarDetalhe(_det.contagem.id);
+  } catch (e) { toast(e.message || 'Erro ao ler a planilha.'); }
+}
+
+// ── Excel do resultado ──
+async function baixarExcel() {
+  if (!_det) return;
+  await carregarSheetJS();
+  const geral = [['Código atual (GCA)', 'Item', 'Saldo GCA', 'Contado (item)', 'Diferença', 'Mexeu depois', 'CA', 'Marca', 'Qtd da marca', 'Situação', 'Conferido?', 'Código novo', 'Descrição no Protheus', 'Observação']];
+  const cadastrar = [['Item (GCA)', 'Código atual', 'CA', 'Marca', 'Qtd em estoque', 'Observação']];
+  const duvidas = [['Item (GCA)', 'Código atual', 'CA', 'Marca', 'Qtd', 'Opções na planilha', 'Observação']];
+  for (const i of _det.itens) {
+    if (!i.linhas.length) geral.push([i.codigo_item || '', i.nome_item, i.saldo_gca, i.total_contado ?? '', i.diferenca ?? '', i.mexeu_depois || '', '', '', '', '', '', '', '', i.total_contado == null ? 'não contado' : 'nenhum na prateleira']);
+    for (const l of i.linhas) {
+      const s = sitDe(l); const cod = codDe(l);
+      const desc = l.situacao ? (l.descricao_protheus || '') : ((l.sugestao?.opcoes || []).find(o => o.codigo === cod)?.descricao || '');
+      geral.push([i.codigo_item || '', i.nome_item, i.saldo_gca, i.total_contado ?? '', i.diferenca ?? '', i.mexeu_depois || '', l.ca || '', l.marca, l.quantidade, s ? ROT[s] : '', l.situacao ? 'sim' : 'sugestão', cod || '', desc, l.situacao ? (l.conferido_por || '') : (l.sugestao?.nota || '')]);
+      if (s === 'CADASTRAR') cadastrar.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, l.sugestao?.nota || '']);
+      if (s === 'DUVIDA') duvidas.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, (l.sugestao?.opcoes || []).map(o => `${o.codigo} ${o.descricao}`).join(' | '), l.sugestao?.nota || '']);
+    }
+  }
+  const wb = XLSX.utils.book_new();
+  const add = (aoa, nome, larg) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = larg.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, nome); };
+  add(geral, 'Contagem por marca', [16, 40, 10, 12, 10, 9, 22, 11, 12, 10, 14, 50, 40]);
+  add(cadastrar, 'Cadastrar no Protheus', [40, 16, 9, 22, 12, 60]);
+  add(duvidas, 'Dúvidas', [40, 16, 9, 22, 8, 80, 50]);
+  XLSX.writeFile(wb, `Contagem por marca - ${_det.contagem.nome_armazem} - ${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.xlsx`);
+}
+
+// ── Eventos ──
+$('selArmazem').addEventListener('change', mudarArmazem);
+$('codArquivo').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importarCodigos(f); });
+$('busca').addEventListener('input', () => _det && renderResultado());
+$('filtros').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; _filtro = b.dataset.f; renderResultado(); });
+$('btnExcel').addEventListener('click', () => baixarExcel().catch(e => toast(e.message)));
+$('btnAceitar').addEventListener('click', async () => {
+  if (!confirm('Gravar as sugestões certas (um código só, ou nenhum parecido = cadastrar)? As dúvidas continuam para você decidir. Dá para desfazer linha por linha.')) return;
+  const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/aceitar-sugestoes`, { method: 'POST' });
+  if (!r.ok) { toast(r.erro || 'Não foi possível.'); return; }
+  toast(`Gravado: ${fmt(r.tem_codigo)} com código, ${fmt(r.cadastrar)} para cadastrar. ${fmt(r.duvidas)} dúvidas ficaram.`);
+  carregarDetalhe(_det.contagem.id);
+});
+$('tabela').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-acao]'); if (!b) return;
+  const id = b.dataset.l, acao = b.dataset.acao;
+  if (acao === 'codigo') { abrirEscolherCodigo(id); return; }
+  b.disabled = true;
+  if (acao === 'limpar') await gravarCodigo(id, { limpar: true });
+  else await gravarCodigo(id, { situacao: acao });
+  b.disabled = false;
+});
+$('janela').addEventListener('click', (e) => { if (e.target === $('janela')) $('janela').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('janela').hidden = true; });
+
+iniciar();
+</script>
+</body>
+</html>

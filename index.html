@@ -20650,6 +20650,12 @@ async function bloqueadoPorInventario(armazemId) {
   const achado = (congelados || []).find(c => c.armazem_id === armazemId);
   if (!achado) return false;
 
+  // Contagem por marca (migração para os códigos novos, dez/2026): não tem liberação, fica até a virada
+  if (achado.tipo === 'MARCA') {
+    toast(`<svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${escHtml(achado.nome_armazem)} está na contagem por marca. As movimentações ficam bloqueadas até a virada para os códigos novos.`, 'error', 8000);
+    return true;
+  }
+
   if (temPermissao('inventario_liberar_movimentacao')) {
     toast(`<svg class=ic aria-hidden=true><use href=#i-lock></use></svg> ${escHtml(achado.nome_armazem)} está em contagem de inventário — será preciso justificar a liberação ao concluir.`, 'warn', 6000);
     return false;
