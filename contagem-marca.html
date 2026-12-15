@@ -146,6 +146,13 @@ p{margin:0}
 .se-form{display:flex;gap:8px}
 .se-form input{flex:1;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);padding:0 12px;font-size:16px;text-transform:uppercase}
 .se-form .btn{height:46px}
+/* item que não tem marca (15/12/2026) */
+.sm-box{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;border:1px solid var(--line-2);background:var(--surface-2);cursor:pointer}
+.sm-box input{width:22px;height:22px;margin:1px 0 0;flex-shrink:0;accent-color:var(--accent)}
+.sm-box .sm-tx{display:flex;flex-direction:column;gap:2px}
+.sm-box .sm-tx b{font-size:14px}
+.sm-box.on{border-color:var(--accent);background:var(--accent-soft)}
+.tag.sm{background:var(--surface-2);color:var(--fg-2);border:1px solid var(--line-2)}
 </style>
 </head>
 <body>
@@ -187,7 +194,7 @@ p{margin:0}
       <button class="chip" data-filtro="pendentes" aria-pressed="false">Não contados</button>
       <button class="chip" data-filtro="contados" aria-pressed="false">Contados</button>
     </div>
-    <p class="muted" style="font-size:12px">Conte cada marca separada. No item que tem CA, digite o CA que está na peça. O saldo do sistema não aparece. Marca que vocês usam mas não tem nenhuma hoje: abra o item e toque em "Marca que usamos, sem estoque".</p>
+    <p class="muted" style="font-size:12px">Conte cada marca separada. No item que tem CA, digite o CA que está na peça. O saldo do sistema não aparece. Marca que vocês usam mas não tem nenhuma hoje: abra o item e toque em "Marca que usamos, sem estoque". Item sem marca nenhuma (ex.: boné, uniforme feito sob medida): abra o item e marque "Este item não tem marca".</p>
     <div class="lista" id="listaItens"></div>
     <button class="btn full" type="button" id="btnForaLista"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Item que não está na lista</button>
   </div>
@@ -209,6 +216,10 @@ p{margin:0}
   <div class="folha" role="dialog" aria-modal="true" aria-labelledby="mItemNome">
     <span class="alca" aria-hidden="true"></span>
     <div><b style="font-size:17px" id="mItemNome">—</b><p class="muted" id="mItemCod">—</p></div>
+    <label class="sm-box" id="mSmBox"><input type="checkbox" id="mSemMarca"><span class="sm-tx"><b>Este item não tem marca</b><span class="muted">Ex.: boné ou uniforme feito sob medida. Conta só a quantidade.</span></span></label>
+    <div class="campo hidden" id="mSmArea"><label for="mSmQtd">Quantidade</label>
+      <div class="qtd"><button type="button" data-sm-passo="-1" aria-label="Menos um">−</button><input id="mSmQtd" inputmode="decimal" autocomplete="off" placeholder="0"><button type="button" data-sm-passo="1" aria-label="Mais um">+</button></div>
+      <div class="aviso warn hidden" id="mSmAviso"></div></div>
     <div id="mAtalhos" class="campo hidden"><label>Marcas com CA cadastrado para este item (toque para lançar)</label><div class="atalhos" id="mAtalhosLista"></div></div>
     <div class="marcas-cont" id="mLinhas"></div>
     <button class="btn-add" type="button" id="mAdd"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Adicionar outra marca</button>
@@ -263,6 +274,7 @@ const ic = (id, st = '') => `<svg class="ic" ${st ? `style="${st}"` : ''} aria-h
 let _itens = [], _marcasUsadas = [], _filtro = 'todos', _poll = null, _finalizando = false;
 let _item = null;          // item aberto na folha
 let _linhas = [];          // [{ ca, marca, qtd, semCa, info, infoTipo }]
+let _semMarca = false;     // "Este item não tem marca" marcado na folha
 
 async function api(path, opts = {}) {
   try {
@@ -321,6 +333,7 @@ async function carregar() {
 }
 
 function resumoMarcas(it) {
+  if (it.sem_marca) return Number(it.total_contado) > 0 ? '' : 'nenhum na prateleira';
   if (!it.linhas.length) return 'nenhum na prateleira';
   return it.linhas.map(l => `${l.ca ? `CA ${l.ca} · ` : ''}${l.marca}: ${fmt(l.quantidade)}`).join(' | ');
 }
@@ -334,10 +347,11 @@ function renderLista() {
   if (!lista.length) { cont.innerHTML = `<div class="vazio">${_itens.length ? 'Nenhum item com esse filtro.' : 'Nenhum item nesta contagem.'}</div>`; return; }
   cont.innerHTML = lista.map(it => {
     const contado = it.total_contado != null;
+    const resumo = contado ? resumoMarcas(it) : '';
     return `<div class="item ${contado ? 'contado' : ''}">
       <span class="tx"><b>${esc(it.nome_item || '—')}</b>
-        <span class="sub">${esc(it.codigo_item || '')}${it.un_med ? ' · ' + esc(it.un_med) : ''}${it.usa_ca ? ` <span class="tag">${ic('i-shield', 'width:12px;height:12px')} conta pelo CA</span>` : ''}</span>
-        ${contado ? `<span class="st">${ic('i-check', 'width:15px;height:15px;vertical-align:-2px')} ${fmt(it.total_contado)} · ${esc(it.nome_contador || '')}</span><span class="marcas-mini">${esc(resumoMarcas(it))}</span>` : '<span class="st">Não contado</span>'}
+        <span class="sub">${esc(it.codigo_item || '')}${it.un_med ? ' · ' + esc(it.un_med) : ''}${it.usa_ca && !it.sem_marca ? ` <span class="tag">${ic('i-shield', 'width:12px;height:12px')} conta pelo CA</span>` : ''}${it.sem_marca ? ' <span class="tag sm">não tem marca</span>' : ''}</span>
+        ${contado ? `<span class="st">${ic('i-check', 'width:15px;height:15px;vertical-align:-2px')} ${fmt(it.total_contado)} · ${esc(it.nome_contador || '')}</span>${resumo ? `<span class="marcas-mini">${esc(resumo)}</span>` : ''}` : '<span class="st">Não contado</span>'}
         ${(it.sem_estoque || []).length ? `<span class="marcas-mini se">Usamos, sem estoque: ${esc(it.sem_estoque.map(x => x.marca).join(', '))}</span>` : ''}
       </span>
       <button class="btn peq ${contado ? '' : 'pri'}" data-contar="${esc(it.id)}">${contado ? 'Mudar' : 'Contar'}</button>
@@ -354,15 +368,29 @@ function abrirContar(id) {
   _linhas = _item.linhas.length ? _item.linhas.map(l => novaLinha({ ca: l.ca, marca: l.marca, qtd: String(l.quantidade).replace('.', ','), semCa: _item.usa_ca && !l.ca }))
     : [novaLinha()];
   const at = _item.cas_cadastrados || [];
-  $('mAtalhos').classList.toggle('hidden', !at.length);
+  _semMarca = !!_item.sem_marca;
+  $('mSemMarca').checked = _semMarca;
+  $('mSmQtd').value = _item.sem_marca && _item.total_contado != null ? String(_item.total_contado).replace('.', ',') : '';
   $('mAtalhosLista').innerHTML = at.map((c, i) => `<button type="button" data-atalho="${i}">CA ${esc(c.ca)}${c.marca ? ' · ' + esc(c.marca) : ''}</button>`).join('');
   $('dlMarcas').innerHTML = [...new Set(['SEM MARCA', ..._marcasUsadas, ...at.map(c => c.marca).filter(Boolean)])].map(m => `<option value="${esc(m)}">`).join('');
   $('mErro').classList.add('hidden');
   fecharFormSe();
-  renderLinhas(); renderSemEstoque();
+  renderLinhas(); renderSemEstoque(); aplicarSemMarca();
   $('modalContar').classList.remove('hidden');
 }
-function fecharContar() { $('modalContar').classList.add('hidden'); _item = null; _linhas = []; }
+function fecharContar() { $('modalContar').classList.add('hidden'); _item = null; _linhas = []; _semMarca = false; }
+// "Este item não tem marca": esconde as marcas e pede só a quantidade
+function aplicarSemMarca() {
+  const at = _item?.cas_cadastrados || [];
+  $('mSmBox').classList.toggle('on', _semMarca);
+  $('mAtalhos').classList.toggle('hidden', !at.length || _semMarca);
+  ['mLinhas', 'mAdd', 'mSe'].forEach(id => $(id).classList.toggle('hidden', _semMarca));
+  $('mSmArea').classList.toggle('hidden', !_semMarca);
+  const temMarcas = _linhas.some(l => String(l.marca).trim() && String(l.marca).trim() !== 'SEM MARCA') || (_item?.sem_estoque || []).length;
+  $('mSmAviso').textContent = 'Ao confirmar, as marcas lançadas neste item saem: fica só a quantidade.';
+  $('mSmAviso').classList.toggle('hidden', !(_semMarca && temMarcas && !_item?.sem_marca));
+  atualizarTotal();
+}
 const lerNum = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? NaN : Number(t); };
 
 function renderLinhas() {
@@ -384,6 +412,7 @@ function renderLinhas() {
   atualizarTotal();
 }
 function atualizarTotal() {
+  if (_semMarca) { const n = lerNum($('mSmQtd').value); $('mTotal').textContent = fmt(isNaN(n) ? 0 : n); return; }
   const t = _linhas.reduce((s, l) => { const n = lerNum(l.qtd); return s + (isNaN(n) ? 0 : n); }, 0);
   $('mTotal').textContent = fmt(t);
 }
@@ -404,6 +433,7 @@ async function consultarCa(i) {
 
 async function confirmarContar(zero) {
   const erro = $('mErro'); erro.classList.add('hidden');
+  if (_semMarca) return gravarSemMarca(zero);
   const linhas = [];
   if (!zero) {
     for (const [i, l] of _linhas.entries()) {
@@ -416,12 +446,32 @@ async function confirmarContar(zero) {
       linhas.push({ ca: l.semCa ? '' : String(l.ca).replace(/\D/g, ''), marca: String(l.marca).trim(), quantidade: qtd, sem_ca: !!l.semCa });
     }
     if (!linhas.length || linhas.every(l => l.quantidade === 0)) { erro.textContent = 'Lance pelo menos uma marca com quantidade, ou toque em "Não tem nenhum na prateleira".'; erro.classList.remove('hidden'); return; }
+    // Tudo como SEM MARCA: pode ser um item que não tem marca nenhuma (boné, uniforme sob medida)
+    if (linhas.every(l => l.marca.toUpperCase() === 'SEM MARCA') && !linhas.some(l => l.ca)
+      && confirm('Todas as peças estão como SEM MARCA.\n\nSe este item não tem marca nenhuma (ex.: boné, uniforme feito sob medida), toque em OK: ele fica marcado como "não tem marca".\n\nSe as peças têm marca, mas não deu para ler, toque em Cancelar.')) {
+      _semMarca = true; $('mSemMarca').checked = true;
+      $('mSmQtd').value = String(linhas.reduce((s, l) => s + l.quantidade, 0)).replace('.', ',');
+      aplicarSemMarca();
+      return gravarSemMarca(false);
+    }
   }
   const btn = zero ? $('mZero') : $('mConfirmar'); btn.disabled = true;
   const res = await api(`${BASE}/contar`, { method: 'POST', body: JSON.stringify({ item_linha_id: _item.id, linhas, zero: !!zero }) });
   btn.disabled = false;
   if (!res.ok) { erro.textContent = res.erro || 'Não foi possível gravar.'; erro.classList.remove('hidden'); return; }
   toast(zero ? 'Gravado: nenhum na prateleira.' : `Gravado: ${fmt(res.total)} no total.`);
+  fecharContar(); carregar();
+}
+
+async function gravarSemMarca(zero) {
+  const erro = $('mErro');
+  const qtd = zero ? 0 : lerNum($('mSmQtd').value);
+  if (isNaN(qtd) || qtd < 0) { erro.textContent = 'Informe a quantidade (ou toque em "Não tem nenhum na prateleira").'; erro.classList.remove('hidden'); $('mSmQtd').focus(); return; }
+  const btn = zero ? $('mZero') : $('mConfirmar'); btn.disabled = true;
+  const res = await api(`${BASE}/contar`, { method: 'POST', body: JSON.stringify({ item_linha_id: _item.id, sem_marca: true, quantidade: qtd, zero: !!zero }) });
+  btn.disabled = false;
+  if (!res.ok) { erro.textContent = res.erro || 'Não foi possível gravar.'; erro.classList.remove('hidden'); return; }
+  toast(qtd === 0 ? 'Gravado: nenhum na prateleira (item sem marca).' : `Gravado: ${fmt(res.total)} (item sem marca).`);
   fecharContar(); carregar();
 }
 
@@ -515,6 +565,14 @@ $('mSeGravar').addEventListener('click', gravarSemEstoque);
 $('mSeMarca').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); gravarSemEstoque(); } });
 $('mSeLista').addEventListener('click', (e) => { const b = e.target.closest('[data-tirar-se]'); if (b) tirarSemEstoque(b.dataset.tirarSe); });
 $('mConfirmar').addEventListener('click', () => confirmarContar(false));
+$('mSemMarca').addEventListener('change', (e) => { _semMarca = e.target.checked; $('mErro').classList.add('hidden'); aplicarSemMarca(); if (_semMarca) setTimeout(() => $('mSmQtd').focus(), 50); });
+$('mSmQtd').addEventListener('input', atualizarTotal);
+$('mSmArea').addEventListener('click', (e) => {
+  const p = e.target.closest('[data-sm-passo]'); if (!p) return;
+  const n = lerNum($('mSmQtd').value);
+  $('mSmQtd').value = String(Math.max(0, (isNaN(n) ? 0 : n) + Number(p.dataset.smPasso))).replace('.', ',');
+  atualizarTotal();
+});
 $('mZero').addEventListener('click', () => confirmarContar(true));
 $('mAdd').addEventListener('click', () => { _linhas.push(novaLinha()); renderLinhas(); setTimeout(() => { const el = $(`${_item.usa_ca ? 'ca' : 'marca'}_${_linhas.length - 1}`); el?.focus(); }, 50); });
 $('mAtalhosLista').addEventListener('click', (e) => {
@@ -567,7 +625,7 @@ $('foraRes').addEventListener('click', (e) => {
   adicionarFora(b.dataset.fora);
 });
 $('foraFechar').addEventListener('click', () => $('modalFora').classList.add('hidden'));
-document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') { _item = null; _linhas = []; carregar(); } } }));
+document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') { _item = null; _linhas = []; _semMarca = false; carregar(); } } }));
 
 iniciar();
 </script>

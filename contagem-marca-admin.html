@@ -90,6 +90,7 @@ tr.item-h b{font-size:13px}
 .opcoes button:hover{border-color:var(--accent)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:60;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600}
 .tag-se{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-left:6px;border-radius:999px;font-size:11px;font-weight:700;background:var(--accent-soft);color:var(--accent-text);border:1px solid var(--line-2)}
+.tag-sm{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-left:6px;border-radius:999px;font-size:11px;font-weight:700;background:var(--surface-2);color:var(--fg-2);border:1px solid var(--line-2)}
 .campo{display:flex;flex-direction:column;gap:4px}
 .campo label{font-size:12px;font-weight:600;color:var(--fg-3)}
 .vazio{padding:24px;text-align:center;color:var(--fg-3);border:1px dashed var(--line-2);border-radius:12px}
@@ -145,7 +146,7 @@ tr.item-h b{font-size:13px}
       <button class="btn" id="btnAceitar" hidden><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Aceitar as sugestões certas</button>
       <button class="btn" id="btnExcel"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Baixar Excel</button>
     </div>
-    <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir. "Marca sem estoque" lança uma marca que a filial usa mas não tinha na prateleira (quem conta também pode lançar pelo celular): entra com 0, passa pela mesma conferência de código e, na virada, já fica criada para compra.</p>
+    <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir. "Marca sem estoque" lança uma marca que a filial usa mas não tinha na prateleira (quem conta também pode lançar pelo celular): entra com 0, passa pela mesma conferência de código e, na virada, já fica criada para compra. "Não tem marca" é para o item que não tem marca nenhuma (ex.: boné, uniforme feito sob medida): conta só a quantidade, tem um código só e, na virada, segue sem marca. Quem conta também pode marcar pelo celular.</p>
     <div style="overflow-x:auto"><table>
       <thead><tr><th>Item / marca</th><th>CA</th><th class="num">Saldo GCA</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num" title="Entrou (+) ou saiu (−) no GCA depois que o item foi contado. É descontado na virada.">Mexeu depois</th><th>Situação</th><th>Código novo</th><th></th></tr></thead>
       <tbody id="tabela"></tbody>
@@ -285,6 +286,7 @@ async function cancelar(c) {
 async function carregarDetalhe(id) {
   const r = await api(`/contagem-marca/${encodeURIComponent(id)}`);
   if (!r.ok) { toast(r.erro || 'Não foi possível carregar o resultado.'); return; }
+  r.itens.forEach(i => i.linhas.forEach(l => { l.sem_marca_item = !!i.sem_marca; }));
   _det = r; $('cardResultado').hidden = false;
   $('btnAceitar').hidden = !_painel?.pode_administrar || !r.codigos_importados;
   renderResultado();
@@ -299,14 +301,15 @@ function renderResultado() {
   const semEstoque = linhas.filter(l => l.sem_estoque).length;
   const cont = (s) => linhas.filter(l => sitDe(l) === s).length;
   const semConf = linhas.filter(l => !l.situacao).length;
+  const semMarca = itens.filter(i => i.sem_marca).length;
   const comDif = contados.filter(i => i.diferenca).length;
   const mexeram = contados.filter(i => i.mexeu_depois).length;
   $('kpis').innerHTML = [
-    ['Itens contados', `${fmt(contados.length)} de ${fmt(itens.length)}`], ['Marcas contadas', fmt(linhas.length - semEstoque)], ['Marcas sem estoque', fmt(semEstoque)],
+    ['Itens contados', `${fmt(contados.length)} de ${fmt(itens.length)}`], ['Marcas contadas', fmt(linhas.length - semEstoque - linhas.filter(l => l.sem_marca_item).length)], ['Marcas sem estoque', fmt(semEstoque)], ['Itens sem marca', fmt(semMarca)],
     ['Itens com diferença', fmt(comDif)], ['Mexeram depois de contados', fmt(mexeram)], ['Tem código', fmt(cont('TEM_CODIGO'))], ['Cadastrar', fmt(cont('CADASTRAR'))],
     ['Dúvida', fmt(cont('DUVIDA'))], ['Sem conferência', fmt(semConf)],
   ].map(([t, v]) => `<div class="kpi"><small>${t}</small><b>${v}</b></div>`).join('');
-  const F = [['todos', 'Todos'], ['TEM_CODIGO', 'Tem código'], ['CADASTRAR', 'Cadastrar'], ['DUVIDA', 'Dúvida'], ['semconf', 'Sem conferência'], ['semestoque', 'Marca sem estoque'], ['dif', 'Com diferença'], ['mexeu', 'Mexeu depois'], ['naocontado', 'Não contados']];
+  const F = [['todos', 'Todos'], ['TEM_CODIGO', 'Tem código'], ['CADASTRAR', 'Cadastrar'], ['DUVIDA', 'Dúvida'], ['semconf', 'Sem conferência'], ['semestoque', 'Marca sem estoque'], ['semmarca', 'Item sem marca'], ['dif', 'Com diferença'], ['mexeu', 'Mexeu depois'], ['naocontado', 'Não contados']];
   $('filtros').innerHTML = F.map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${_filtro === k}">${t}</button>`).join('');
 
   const q = $('busca').value.trim().toUpperCase();
@@ -316,6 +319,7 @@ function renderResultado() {
     if (_filtro === 'dif') return !!i.diferenca;
     if (_filtro === 'mexeu') return !!i.mexeu_depois;
     if (_filtro === 'naocontado') return i.total_contado == null;
+    if (_filtro === 'semmarca') return !!i.sem_marca;
     if (!l) return false;
     if (_filtro === 'semconf') return !l.situacao;
     if (_filtro === 'semestoque') return !!l.sem_estoque;
@@ -324,20 +328,23 @@ function renderResultado() {
   let h = '';
   const adm = _painel?.pode_administrar;
   const aberta = ['ABERTA', 'CONTANDO', 'CONTADA'].includes(_det.contagem.status);
+  const NIVEL_ITEM = ['todos', 'dif', 'mexeu', 'naocontado', 'semmarca'];   // filtros que olham o item, não a marca
   for (const i of itens) {
     const ls = i.linhas.filter(l => casaFiltro(i, l) && casaBusca(i, l));
-    const itemPassa = (['todos', 'dif', 'mexeu', 'naocontado'].includes(_filtro) && casaFiltro(i, null) && (casaBusca(i, null) || ls.length));
+    const itemPassa = (NIVEL_ITEM.includes(_filtro) && casaFiltro(i, null) && (casaBusca(i, null) || ls.length));
     if (!ls.length && !itemPassa) continue;
     const dif = i.diferenca;
-    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}</div></td>
+    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca && !i.sem_marca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}${i.sem_marca ? `<span class="tag-sm" title="Marcado por ${esc(i.sem_marca_por || '')}${i.sem_marca_em ? ` em ${dataHora(i.sem_marca_em)}` : ''}: conta só a quantidade e, na virada, segue sem marca">não tem marca</span>` : ''}</div></td>
       <td class="num">${fmt(i.saldo_gca)}</td><td class="num">${i.total_contado == null ? '<span class="muted">não contado</span>' : fmt(i.total_contado)}</td>
       <td class="num ${dif > 0 ? 'dif-pos' : dif < 0 ? 'dif-neg' : ''}">${dif == null ? '' : (dif > 0 ? '+' : '') + fmt(dif)}</td>
       <td class="num">${i.mexeu_depois ? (i.mexeu_depois > 0 ? '+' : '') + fmt(i.mexeu_depois) : ''}</td><td colspan="2"></td>
-      <td>${adm && aberta ? `<button class="btn peq" data-acao="semestoque" data-i="${esc(i.id)}" title="Marca que usamos, sem estoque: a filial usa, mas não tinha na prateleira"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Marca sem estoque</button>` : ''}</td></tr>`;
-    for (const l of (['todos', 'dif', 'mexeu', 'naocontado'].includes(_filtro) ? i.linhas.filter(x => casaBusca(i, x) || casaBusca(i, null)) : ls)) {
+      <td>${adm && aberta ? (i.sem_marca
+        ? `<button class="btn peq" data-acao="temmarca" data-i="${esc(i.id)}" title="Voltar a contar este item separado por marca">Tem marca</button>`
+        : `<div class="acoes"><button class="btn peq" data-acao="semestoque" data-i="${esc(i.id)}" title="Marca que usamos, sem estoque: a filial usa, mas não tinha na prateleira"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Marca sem estoque</button><button class="btn peq" data-acao="semmarca" data-i="${esc(i.id)}" title="O item não tem marca nenhuma (ex.: boné, uniforme feito sob medida)">Não tem marca</button></div>`) : ''}</td></tr>`;
+    for (const l of (NIVEL_ITEM.includes(_filtro) ? i.linhas.filter(x => casaBusca(i, x) || casaBusca(i, null)) : ls)) {
       const s = sitDe(l); const cod = codDe(l);
       const descCod = l.situacao ? l.descricao_protheus : (l.sugestao?.opcoes || []).find(o => o.codigo === cod)?.descricao;
-      h += `<tr><td style="padding-left:22px">${esc(l.marca)}${l.sem_estoque ? `<span class="tag-se" title="Lançada por ${esc(l.criado_por || '')}: a filial usa, mas não tinha na prateleira">sem estoque</span>` : ''}</td><td>${esc(l.ca || '')}</td><td></td><td class="num">${fmt(l.quantidade)}</td><td></td><td></td>
+      h += `<tr><td style="padding-left:22px">${i.sem_marca ? '<span class="muted">Item sem marca</span>' : esc(l.marca)}${l.sem_estoque ? `<span class="tag-se" title="Lançada por ${esc(l.criado_por || '')}: a filial usa, mas não tinha na prateleira">sem estoque</span>` : ''}</td><td>${esc(l.ca || '')}</td><td></td><td class="num">${fmt(l.quantidade)}</td><td></td><td></td>
         <td>${s ? `<span class="sit ${s} ${l.situacao ? '' : 'sug'}">${ROT[s]}${l.situacao ? '' : ' (sugestão)'}</span>` : '<span class="muted">—</span>'}
           ${!l.situacao && l.sugestao?.nota ? `<div class="nota">${esc(l.sugestao.nota)}</div>` : ''}
           ${l.situacao && l.conferido_por ? `<div class="desc-p">${esc(l.conferido_por)}</div>` : ''}</td>
@@ -416,6 +423,27 @@ function abrirMarcaSemEstoque(itemLinhaId) {
     await carregarDetalhe(_det.contagem.id);
   };
 }
+// ── Item que não tem marca (boné, uniforme feito sob medida) ──
+async function mudarSemMarca(itemLinhaId, ligar) {
+  const i = _det.itens.find(x => String(x.id) === String(itemLinhaId)); if (!i) return false;
+  let msg;
+  if (ligar) {
+    const marcas = i.linhas.filter(l => l.marca !== 'SEM MARCA' || l.quantidade > 0);
+    const total = i.linhas.reduce((s, l) => s + (Number(l.quantidade) || 0), 0);
+    msg = `Marcar ${i.nome_item} como "não tem marca"?\n\nConta só a quantidade, tem um código só no Protheus e, na virada, segue sem marca.`
+      + (marcas.length ? `\n\nO que foi lançado (${marcas.map(l => `${l.marca}: ${fmt(l.quantidade)}`).join(', ')}) vira uma linha só, sem marca, com ${fmt(total)}.` : '');
+  } else {
+    const pecas = i.linhas.reduce((s, l) => s + (Number(l.quantidade) || 0), 0);
+    msg = `Voltar ${i.nome_item} a ser contado por marca?`
+      + (pecas > 0 ? `\n\nAs ${fmt(pecas)} peças ficam como SEM MARCA até alguém contar o item de novo pelo celular, separando por marca.` : '');
+  }
+  if (!confirm(msg)) return false;
+  const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/itens/${encodeURIComponent(i.id)}/sem-marca`, { method: 'POST', body: JSON.stringify({ sem_marca: ligar }) });
+  if (!r.ok) { toast(r.erro || 'Não foi possível.'); return false; }
+  toast(ligar ? `${i.nome_item}: marcado como "não tem marca".` : `${i.nome_item}: volta a ser contado por marca.`);
+  await carregarDetalhe(_det.contagem.id);
+  return true;
+}
 async function removerSemEstoque(linhaId) {
   const a = acharLinha(linhaId); if (!a) return;
   if (!confirm(`Tirar a marca ${a.l.marca} (sem estoque) de ${a.i.nome_item}?`)) return;
@@ -467,13 +495,14 @@ async function baixarExcel() {
   const cadastrar = [['Item (GCA)', 'Código atual', 'CA', 'Marca', 'Qtd em estoque', 'Observação']];
   const duvidas = [['Item (GCA)', 'Código atual', 'CA', 'Marca', 'Qtd', 'Opções na planilha', 'Observação']];
   for (const i of _det.itens) {
+    const obsSm = i.sem_marca ? 'item sem marca' : '';
     if (!i.linhas.length) geral.push([i.codigo_item || '', i.nome_item, i.saldo_gca, i.total_contado ?? '', i.diferenca ?? '', i.mexeu_depois || '', '', '', '', '', '', '', '', i.total_contado == null ? 'não contado' : 'nenhum na prateleira']);
     for (const l of i.linhas) {
       const s = sitDe(l); const cod = codDe(l);
       const desc = l.situacao ? (l.descricao_protheus || '') : ((l.sugestao?.opcoes || []).find(o => o.codigo === cod)?.descricao || '');
-      geral.push([i.codigo_item || '', i.nome_item, i.saldo_gca, i.total_contado ?? '', i.diferenca ?? '', i.mexeu_depois || '', l.ca || '', l.marca, l.quantidade, s ? ROT[s] : '', l.situacao ? 'sim' : 'sugestão', cod || '', desc, [l.sem_estoque ? 'marca usada, sem estoque no dia' : '', l.situacao ? (l.conferido_por || '') : (l.sugestao?.nota || '')].filter(Boolean).join(' · ')]);
-      if (s === 'CADASTRAR') cadastrar.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, [l.sem_estoque ? 'marca usada, sem estoque no dia' : '', l.sugestao?.nota || ''].filter(Boolean).join(' · ')]);
-      if (s === 'DUVIDA') duvidas.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, (l.sugestao?.opcoes || []).map(o => `${o.codigo} ${o.descricao}`).join(' | '), l.sugestao?.nota || '']);
+      geral.push([i.codigo_item || '', i.nome_item, i.saldo_gca, i.total_contado ?? '', i.diferenca ?? '', i.mexeu_depois || '', l.ca || '', l.marca, l.quantidade, s ? ROT[s] : '', l.situacao ? 'sim' : 'sugestão', cod || '', desc, [obsSm, l.sem_estoque ? 'marca usada, sem estoque no dia' : '', l.situacao ? (l.conferido_por || '') : (l.sugestao?.nota || '')].filter(Boolean).join(' · ')]);
+      if (s === 'CADASTRAR') cadastrar.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, [obsSm, l.sem_estoque ? 'marca usada, sem estoque no dia' : '', l.sugestao?.nota || ''].filter(Boolean).join(' · ')]);
+      if (s === 'DUVIDA') duvidas.push([i.nome_item, i.codigo_item || '', l.ca || '', l.marca, l.quantidade, (l.sugestao?.opcoes || []).map(o => `${o.codigo} ${o.descricao}`).join(' | '), [obsSm, l.sugestao?.nota || ''].filter(Boolean).join(' · ')]);
     }
   }
   const wb = XLSX.utils.book_new();
@@ -504,6 +533,7 @@ $('tabela').addEventListener('click', async (e) => {
   if (acao === 'codigo') { abrirEscolherCodigo(id); return; }
   if (acao === 'semestoque') { abrirMarcaSemEstoque(b.dataset.i); return; }
   if (acao === 'remover') { b.disabled = true; await removerSemEstoque(id); b.disabled = false; return; }
+  if (acao === 'semmarca' || acao === 'temmarca') { b.disabled = true; await mudarSemMarca(b.dataset.i, acao === 'semmarca'); b.disabled = false; return; }
   b.disabled = true;
   if (acao === 'limpar') await gravarCodigo(id, { limpar: true });
   else await gravarCodigo(id, { situacao: acao });
