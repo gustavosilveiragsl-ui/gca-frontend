@@ -135,6 +135,17 @@ p{margin:0}
 .res-busca button{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;gap:2px}
 .res-busca button small{color:var(--fg-3);font-size:12px}
 .marcas-mini{font-size:12px;color:var(--fg-3);line-height:1.5}
+.marcas-mini.se{color:var(--accent-text)}
+.se-box{border:1px solid var(--line-2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.se-box .se-cab{display:flex;flex-direction:column;gap:2px}
+.se-box .se-cab b{font-size:14px}
+.se-lista{display:flex;flex-wrap:wrap;gap:6px}
+.se-lista:empty{display:none}
+.se-chip{display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 4px 0 12px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-size:13px;font-weight:700}
+.se-chip button{width:28px;height:28px;border-radius:999px;border:none;background:transparent;color:inherit;display:flex;align-items:center;justify-content:center}
+.se-form{display:flex;gap:8px}
+.se-form input{flex:1;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);padding:0 12px;font-size:16px;text-transform:uppercase}
+.se-form .btn{height:46px}
 </style>
 </head>
 <body>
@@ -176,7 +187,7 @@ p{margin:0}
       <button class="chip" data-filtro="pendentes" aria-pressed="false">Não contados</button>
       <button class="chip" data-filtro="contados" aria-pressed="false">Contados</button>
     </div>
-    <p class="muted" style="font-size:12px">Conte cada marca separada. No item que tem CA, digite o CA que está na peça. O saldo do sistema não aparece.</p>
+    <p class="muted" style="font-size:12px">Conte cada marca separada. No item que tem CA, digite o CA que está na peça. O saldo do sistema não aparece. Marca que vocês usam mas não tem nenhuma hoje: abra o item e toque em "Marca que usamos, sem estoque".</p>
     <div class="lista" id="listaItens"></div>
     <button class="btn full" type="button" id="btnForaLista"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Item que não está na lista</button>
   </div>
@@ -204,6 +215,13 @@ p{margin:0}
     <div class="total-l"><span>Total do item</span><span id="mTotal">0</span></div>
     <div id="mErro" class="aviso bad hidden" role="alert"></div>
     <button class="btn full" type="button" id="mZero">Não tem nenhum na prateleira</button>
+    <div class="se-box" id="mSe">
+      <div class="se-cab"><b>Marcas que usamos, sem estoque</b><span class="muted">A filial usa a marca, mas hoje não tem nenhuma na prateleira. Grava na hora, não precisa confirmar.</span></div>
+      <div class="se-lista" id="mSeLista"></div>
+      <div class="se-form hidden" id="mSeForm"><input id="mSeMarca" list="dlMarcas" autocomplete="off" placeholder="Ex.: INFLAJAC" aria-label="Marca que usamos, sem estoque"><button class="btn pri" type="button" id="mSeGravar">Adicionar</button></div>
+      <div class="info warn hidden" id="mSeErro" role="alert" style="font-size:13px"></div>
+      <button class="btn full" type="button" id="mSeAbrir"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Marca que usamos, sem estoque</button>
+    </div>
     <div class="grid2"><button class="btn" type="button" id="mCancelar">Cancelar</button><button class="btn pri" type="button" id="mConfirmar">Confirmar</button></div>
   </div>
 </div>
@@ -320,6 +338,7 @@ function renderLista() {
       <span class="tx"><b>${esc(it.nome_item || '—')}</b>
         <span class="sub">${esc(it.codigo_item || '')}${it.un_med ? ' · ' + esc(it.un_med) : ''}${it.usa_ca ? ` <span class="tag">${ic('i-shield', 'width:12px;height:12px')} conta pelo CA</span>` : ''}</span>
         ${contado ? `<span class="st">${ic('i-check', 'width:15px;height:15px;vertical-align:-2px')} ${fmt(it.total_contado)} · ${esc(it.nome_contador || '')}</span><span class="marcas-mini">${esc(resumoMarcas(it))}</span>` : '<span class="st">Não contado</span>'}
+        ${(it.sem_estoque || []).length ? `<span class="marcas-mini se">Usamos, sem estoque: ${esc(it.sem_estoque.map(x => x.marca).join(', '))}</span>` : ''}
       </span>
       <button class="btn peq ${contado ? '' : 'pri'}" data-contar="${esc(it.id)}">${contado ? 'Mudar' : 'Contar'}</button>
     </div>`;
@@ -339,7 +358,8 @@ function abrirContar(id) {
   $('mAtalhosLista').innerHTML = at.map((c, i) => `<button type="button" data-atalho="${i}">CA ${esc(c.ca)}${c.marca ? ' · ' + esc(c.marca) : ''}</button>`).join('');
   $('dlMarcas').innerHTML = [...new Set(['SEM MARCA', ..._marcasUsadas, ...at.map(c => c.marca).filter(Boolean)])].map(m => `<option value="${esc(m)}">`).join('');
   $('mErro').classList.add('hidden');
-  renderLinhas();
+  fecharFormSe();
+  renderLinhas(); renderSemEstoque();
   $('modalContar').classList.remove('hidden');
 }
 function fecharContar() { $('modalContar').classList.add('hidden'); _item = null; _linhas = []; }
@@ -405,6 +425,38 @@ async function confirmarContar(zero) {
   fecharContar(); carregar();
 }
 
+// ── Marca que usamos, sem estoque (grava na hora) ──
+function renderSemEstoque() {
+  $('mSeLista').innerHTML = (_item?.sem_estoque || []).map(x => `<span class="se-chip">${esc(x.marca)}<button type="button" data-tirar-se="${esc(x.id)}" aria-label="Tirar ${esc(x.marca)}">${ic('i-x', 'width:16px;height:16px')}</button></span>`).join('');
+}
+function fecharFormSe() { $('mSeForm').classList.add('hidden'); $('mSeAbrir').classList.remove('hidden'); $('mSeErro').classList.add('hidden'); $('mSeMarca').value = ''; }
+function erroSe(msg) { $('mSeErro').textContent = msg; $('mSeErro').classList.remove('hidden'); }
+async function gravarSemEstoque() {
+  const marca = $('mSeMarca').value.trim().toUpperCase();
+  $('mSeErro').classList.add('hidden');
+  if (!marca) { erroSe('Digite o nome da marca.'); $('mSeMarca').focus(); return; }
+  const norm = (m) => String(m || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+  const contada = _linhas.find(l => norm(l.marca) === norm(marca) && lerNum(l.qtd) > 0);
+  if (contada) { erroSe(`${norm(marca)} está contada acima, com quantidade. "Sem estoque" é só para marca que não tem nenhuma na prateleira.`); return; }
+  const btn = $('mSeGravar'); btn.disabled = true;
+  const r = await api(`${BASE}/marca-sem-estoque`, { method: 'POST', body: JSON.stringify({ item_linha_id: _item.id, marca }) });
+  btn.disabled = false;
+  if (!r.ok) { erroSe(r.erro || 'Não foi possível gravar.'); return; }
+  _item.sem_estoque = [...(_item.sem_estoque || []), { id: r.id, marca: r.marca, ca: '' }];
+  if (!_marcasUsadas.includes(r.marca)) _marcasUsadas.push(r.marca);
+  renderSemEstoque(); fecharFormSe();
+  toast(`${r.marca}: gravada como "usamos, sem estoque".`);
+}
+async function tirarSemEstoque(id) {
+  const x = (_item?.sem_estoque || []).find(s => String(s.id) === String(id)); if (!x) return;
+  if (!confirm(`Tirar a marca ${x.marca} (sem estoque) deste item?`)) return;
+  const r = await api(`${BASE}/marca-sem-estoque/tirar`, { method: 'POST', body: JSON.stringify({ linha_id: x.id }) });
+  if (!r.ok) { toast(r.erro || 'Não foi possível tirar.'); return; }
+  _item.sem_estoque = _item.sem_estoque.filter(s => s !== x);
+  renderSemEstoque();
+  toast(`${x.marca} tirada.`);
+}
+
 // ── Item fora da lista ──
 let _foraTimer = null;
 async function buscarFora() {
@@ -457,7 +509,11 @@ $('btnAtualizar').addEventListener('click', () => { carregar(); toast('Lista atu
 $('btnFinalizar').addEventListener('click', tentarFinalizar);
 $('btnFinVoltar').addEventListener('click', () => $('modalFinalizar').classList.add('hidden'));
 $('btnFinSim').addEventListener('click', finalizar);
-$('mCancelar').addEventListener('click', fecharContar);
+$('mCancelar').addEventListener('click', () => { fecharContar(); carregar(); });
+$('mSeAbrir').addEventListener('click', () => { $('mSeAbrir').classList.add('hidden'); $('mSeForm').classList.remove('hidden'); setTimeout(() => $('mSeMarca').focus(), 50); });
+$('mSeGravar').addEventListener('click', gravarSemEstoque);
+$('mSeMarca').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); gravarSemEstoque(); } });
+$('mSeLista').addEventListener('click', (e) => { const b = e.target.closest('[data-tirar-se]'); if (b) tirarSemEstoque(b.dataset.tirarSe); });
 $('mConfirmar').addEventListener('click', () => confirmarContar(false));
 $('mZero').addEventListener('click', () => confirmarContar(true));
 $('mAdd').addEventListener('click', () => { _linhas.push(novaLinha()); renderLinhas(); setTimeout(() => { const el = $(`${_item.usa_ca ? 'ca' : 'marca'}_${_linhas.length - 1}`); el?.focus(); }, 50); });
@@ -511,7 +567,7 @@ $('foraRes').addEventListener('click', (e) => {
   adicionarFora(b.dataset.fora);
 });
 $('foraFechar').addEventListener('click', () => $('modalFora').classList.add('hidden'));
-document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') { _item = null; _linhas = []; } } }));
+document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') { _item = null; _linhas = []; carregar(); } } }));
 
 iniciar();
 </script>
