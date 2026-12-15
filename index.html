@@ -13784,7 +13784,10 @@ async function validarEPrepararItens(selecionados) {
   const resultados = await Promise.all(selecionados.map(async s => {
     const [resNivel, resDot, resSaldo, resDur, resTroca] = await Promise.all([
       api('/validacoes/nivel',        { method:'POST', body: JSON.stringify({ colaborador_id: ATEND.colab.id, categoria: s.item.categoria || '' }) }),
-      api('/validacoes/dotacao',      { method:'POST', body: JSON.stringify({ colaborador_id: ATEND.colab.id, item_id: s.item.id, item_descricao: s.item.descricao, motivo: s.motivo, quantidade: s.qtd }) }),
+      // o que já está no atendimento (e os outros escolhidos agora) soma no teto da dotação (15/12/2026)
+      api('/validacoes/dotacao',      { method:'POST', body: JSON.stringify({ colaborador_id: ATEND.colab.id, item_id: s.item.id, item_descricao: s.item.descricao, motivo: s.motivo, quantidade: s.qtd,
+        outros_itens: [...(ATEND.itens || []).map(i => ({ item_id: i.itemId, quantidade: i.quantidade, motivo: i.motivo })),
+                       ...selecionados.filter(o => o !== s).map(o => ({ item_id: o.item.id, quantidade: o.qtd, motivo: o.motivo }))] }) }),
       api(`/saldos?item_id=${s.item.id}&armazem_id=${s.armazem}`),
       (s.motivo||'').toLowerCase() !== 'entrega inicial' && !s.trocaPorTamanho   // trocar de tamanho não é desgaste
         ? api('/validacoes/durabilidade', { method:'POST', body: JSON.stringify({ colaborador_id: ATEND.colab.id, item_id: s.item.id }) })
@@ -14445,6 +14448,7 @@ async function finalizarConclusaoAtendimento(necessitaLogistica, destinoEntregaI
     document.getElementById('overlayProcessando').style.display = 'none';
     // Item já num pedido aberto da pessoa (16/11/2026): mensagem longa, fica mais tempo na tela
     if (res?.duplicados?.length) toast(escHtml(res.erro), 'warn', 15000);
+    else if (res?.codigo === 'TETO_DOTACAO') toast(escHtml(res.erro), 'error', 15000);   // acima da dotação da função (15/12/2026)
     else if (res?.codigo === 'ITEM_TRAVADO_INVENTARIO') { /* a janela do item travado já está na tela */ }
     else toast((res?.erro || res?.detalhe || 'Erro ao salvar atendimento') + ' — verifique o console', 'error', 6000);
     btn.disabled = false;

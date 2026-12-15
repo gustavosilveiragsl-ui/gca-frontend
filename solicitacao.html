@@ -2008,7 +2008,9 @@ async function porNoPedido(guardar) {
       const mv = MOTIVO_MAP[f.motivo] || f.motivo;
       const [rn, rd, rdur] = await Promise.all([
         req('/solicitacao-auth/validar-nivel', { method: 'POST', body: { colaborador_id: p.colab, categoria: it.categoria || '' } }),
-        req('/solicitacao-auth/validar-dotacao', { method: 'POST', body: { colaborador_id: p.colab, item_id: it.id, item_descricao: it.descricao, motivo: mv, quantidade: f.qtd } }),
+        // o que já está no pedido soma no teto da dotação (15/12/2026)
+        req('/solicitacao-auth/validar-dotacao', { method: 'POST', body: { colaborador_id: p.colab, item_id: it.id, item_descricao: it.descricao, motivo: mv, quantidade: f.qtd,
+          outros_itens: p.carrinho.filter(x => x.grupo !== f.grupo).map(x => ({ item_id: x.itemId, quantidade: x.qtd, motivo: MOTIVO_MAP[x.motivo] || x.motivo })) } }),
         mv !== 'entrega inicial' && Number(it.durabilidade) > 0 ? req('/solicitacao-auth/validar-durabilidade', { method: 'POST', body: { colaborador_id: p.colab, item_id: it.id } }) : null,
       ]);
       if (S.ped !== p || p.form !== f) return;
