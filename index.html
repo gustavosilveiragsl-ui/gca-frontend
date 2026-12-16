@@ -588,6 +588,11 @@ tr.notif-destaque>td{animation:notifDestaque 2.6s ease}
 #modalDescDetalhe a{color:var(--blue);text-decoration:underline;font-weight:600}
 /* Cabeçalho das Solicitações (17/11/2026): título com espaço, botões à direita, filtros em grade embaixo */
 .sol-cab{flex-direction:column;align-items:stretch;gap:12px}
+/* Estoque por marca (16/12/2026): selo de marcas na linha do item */
+.est-marca-tag{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;margin-left:6px;border-radius:999px;font-size:9.5px;font-weight:700;white-space:nowrap;cursor:pointer;
+  background:var(--accent-soft, rgba(99,102,241,.12));color:var(--accent, #6366f1);border:1px solid rgba(99,102,241,.3);font-family:inherit;vertical-align:middle}
+.est-marca-tag .ic{width:11px;height:11px}
+.est-marca-tag.aviso{background:rgba(245,158,11,.12);color:#b45309;border-color:rgba(245,158,11,.4)}
 /* Cabeçalho da Consulta de Estoque (18/11/2026): mesmo padrão do das Solicitações */
 .est-cab{flex-direction:column;align-items:stretch;gap:12px}
 .est-cab-topo{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -18744,6 +18749,8 @@ function renderHistoricoMov(tbody, lista) {
 // ═══════════════════════════════════════════
 let _estoqueData  = [];
 let _estArmazem   = '';
+// Estoque por marca (16/12/2026): na filial que fez a virada, o saldo de cada marca (/estoque-marca/saldos)
+let _estMarcas    = null;   // { por_marca, marcas: [{id,item_id,marca,ca,codigo_protheus}], saldos: [{armazem_id,item_id,marca_id,saldo}] }
 let _estOrdemNome = null; // null | 'asc' | 'desc'
 
 function toggleOrdemEstoque() {
@@ -18772,8 +18779,9 @@ async function carregarEstoque() {
   if (!tbody) return;
   tbody.innerHTML = '<tr class="loading-row"><td colspan="8"><div class="spinner"></div></td></tr>';
 
-  const data = await api('/saldos');
+  const [data, dMarcas] = await Promise.all([api('/saldos'), api('/estoque-marca/saldos')]);
   if (!data) return;
+  _estMarcas = dMarcas?.ok && dMarcas.por_marca ? dMarcas : null;
   let todos = (data.data || []).filter(s => s.nome_item && s.nome_item.trim());
 
   // Filtra pelos armazéns permitidos do usuário — só se existirem na filial atual
@@ -18808,6 +18816,106 @@ function selecionarArmazemEst(id) {
   document.querySelectorAll('#estAbasArmazem .atend-tab').forEach(b => b.classList.remove('active'));
   event?.target?.classList.add('active');
   renderEstoque();
+}
+
+// ── Estoque por marca (16/12/2026) ──
+// Selo na linha do item: quantas marcas têm peça neste armazém e o que está "sem marca definida".
+// Clique abre o saldo de cada marca em cada armazém.
+function estTagMarcas(s, item) {
+  if (!_estMarcas) return '';
+  if (item?.sem_marca) return `<span class="est-marca-tag" title="Item que não tem marca: fica só no código dele">sem marca</span>`;
+  const linhas = _estMarcas.saldos.filter(x => x.item_id === s.item_id && x.armazem_id === s.armazem_id);
+  const comPeca = linhas.filter(x => x.marca_id && Number(x.saldo) !== 0).length;
+  const semDef = linhas.filter(x => !x.marca_id).reduce((t, x) => t + Number(x.saldo || 0), 0);
+  const nMarcas = _estMarcas.marcas.filter(m => m.item_id === s.item_id).length;
+  if (!nMarcas && !semDef) return '';
+  return `<button type="button" class="est-marca-tag" data-no-guard="1" onclick="abrirMarcasDoItem('${s.item_id}','${s.armazem_id}')" title="Ver o saldo de cada marca">
+      <svg class=ic aria-hidden=true><use href=#i-tag></use></svg> ${comPeca ? `${comPeca} ${comPeca === 1 ? 'marca' : 'marcas'}` : 'marcas'}</button>${semDef ? `<button type="button" class="est-marca-tag aviso" data-no-guard="1" onclick="abrirMarcasDoItem('${s.item_id}','${s.armazem_id}')" title="Entrou ou saiu sem dizer a marca: clique para acertar">${fmtQtdMarca(semDef)} sem marca definida</button>` : ''}`;
+}
+const fmtQtdMarca = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const podeAcertarMarca = () => temPermissao('inventario_avulso') || temPermissao('inventario_gerar_link');
+
+async function abrirMarcasDoItem(itemId, armazemId) {
+  const r = await api(`/estoque-marca/saldos?item_id=${encodeURIComponent(itemId)}`);
+  if (!r?.ok) { toast(r?.erro || 'Não foi possível carregar as marcas', 'error'); return; }
+  const item = (_itens || []).find(i => i.id === itemId) || {};
+  const nomeArm = new Map(_estoqueData.map(x => [x.armazem_id, x.nome_armazem]));
+  const arms = [...new Set([...r.saldos.map(x => x.armazem_id), ...(armazemId ? [armazemId] : [])])].filter(id => nomeArm.has(id))
+    .sort((a, b) => (a === armazemId ? -1 : b === armazemId ? 1 : String(nomeArm.get(a)).localeCompare(String(nomeArm.get(b)), 'pt-BR')));
+  const saldoDe = (armId, marcaId) => Number(r.saldos.find(x => x.armazem_id === armId && x.marca_id === marcaId)?.saldo || 0);
+  const marcas = [...r.marcas].sort((a, b) => a.marca.localeCompare(b.marca, 'pt-BR'));
+  const temSemDef = r.saldos.some(x => !x.marca_id && Number(x.saldo) !== 0);
+  const pode = podeAcertarMarca();
+  const un = item.un_med || 'UN';
+  const linha = (m) => {
+    const id = m ? m.id : '';
+    const tot = arms.reduce((t, a) => t + saldoDe(a, id), 0);
+    const cod = !m ? '<span style="color:var(--text-3)">—</span>'
+      : m.codigo_protheus ? `<span class="td-mono">${escHtml(m.codigo_protheus)}</span>`
+      : `<span class="est-marca-tag aviso" style="margin:0">sem código novo</span>${pode ? ` <button class="btn btn-ghost" style="font-size:10px;padding:2px 7px" onclick="informarCodigoMarca('${m.id}','${itemId}','${armazemId}')"><svg class=ic aria-hidden=true><use href=#i-pencil></use></svg> Informar</button>` : ''}`;
+    return `<tr${!m ? ' style="background:var(--yellow-soft)"' : ''}>
+      <td style="font-weight:600">${m ? escHtml(m.marca) : 'Sem marca definida'}${m && !m.ativo ? ' <span style="color:var(--text-3);font-weight:400">(inativa)</span>' : ''}</td>
+      <td class="td-mono" style="font-size:11px">${m?.ca ? escHtml(m.ca) : '—'}</td>
+      <td>${cod}</td>
+      ${arms.map(a => `<td style="text-align:center">${fmtQtdMarca(saldoDe(a, id))}</td>`).join('')}
+      <td style="text-align:center;font-weight:700">${fmtQtdMarca(tot)}</td></tr>`;
+  };
+  const html = `
+    <div style="font-size:12px;color:var(--text-2);margin-bottom:10px">${escHtml(item.descricao || '')} · código antigo <span class="td-mono">${escHtml(item.codigo || '—')}</span>. A soma das marcas é o saldo do item.</div>
+    ${marcas.length || temSemDef ? `<div style="overflow-x:auto"><table class="table" style="width:100%">
+      <thead><tr><th>Marca</th><th>CA</th><th>Código novo</th>${arms.map(a => `<th style="text-align:center">${escHtml(nomeArm.get(a))}</th>`).join('')}<th style="text-align:center">Total (${escHtml(un)})</th></tr></thead>
+      <tbody>${marcas.map(linha).join('')}${temSemDef ? linha(null) : ''}</tbody></table></div>`
+      : '<div style="padding:16px;text-align:center;color:var(--text-3)">Este item ainda não tem marca.</div>'}
+    ${temSemDef ? `<div style="margin-top:10px;font-size:12px;color:var(--text-2)">"Sem marca definida" é o que entrou ou saiu sem dizer a marca. ${pode ? 'Use "Acertar" para passar para a marca certa (o saldo do item não muda).' : 'Peça a quem cuida do inventário para acertar.'}</div>` : ''}
+    ${pode && marcas.length ? `<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="abrirAcertarMarca('${itemId}','${armazemId}')"><svg class=ic aria-hidden=true><use href=#i-arrow-right-left></use></svg> Acertar marca</button></div>` : ''}`;
+  window._estMarcaItem = { itemId, armazemId, r, arms, nomeArm };
+  abrirModalGenerico('Saldo por marca', html, '900px');
+}
+
+async function informarCodigoMarca(marcaId, itemId, armazemId) {
+  const codigo = prompt('Código novo do Protheus para esta marca (precisa estar na planilha de códigos novos):');
+  if (codigo == null || !codigo.trim()) return;
+  const r = await api(`/estoque-marca/marcas/${encodeURIComponent(marcaId)}/codigo`, { method: 'POST', body: JSON.stringify({ codigo_protheus: codigo }) });
+  if (!r?.ok) { toast(r?.erro || 'Não foi possível gravar o código', 'error'); return; }
+  toast(`Código ${r.codigo} gravado`, 'success');
+  abrirMarcasDoItem(itemId, armazemId);
+}
+
+function abrirAcertarMarca(itemId, armazemId) {
+  const ctx = window._estMarcaItem; if (!ctx || ctx.itemId !== itemId) return;
+  const { r, arms, nomeArm } = ctx;
+  const marcas = [...r.marcas].filter(m => m.ativo !== false).sort((a, b) => a.marca.localeCompare(b.marca, 'pt-BR'));
+  const opArm = arms.map(a => `<option value="${a}"${a === armazemId ? ' selected' : ''}>${escHtml(nomeArm.get(a))}</option>`).join('');
+  const opMarca = marcas.map(m => `<option value="${m.id}">${escHtml(m.marca)}${m.ca ? ` (CA ${escHtml(m.ca)})` : ''}</option>`).join('');
+  const html = `
+    <div style="display:grid;gap:10px">
+      <label style="font-size:12px;font-weight:600">Armazém<select id="amArm" class="form-input" style="width:100%">${opArm}</select></label>
+      <label style="font-size:12px;font-weight:600">De<select id="amDe" class="form-input" style="width:100%"><option value="">Sem marca definida</option>${opMarca}</select></label>
+      <label style="font-size:12px;font-weight:600">Para a marca<select id="amPara" class="form-input" style="width:100%">${opMarca}</select></label>
+      <label style="font-size:12px;font-weight:600">Quantidade<input id="amQtd" class="form-input" type="number" min="0" step="any" style="width:100%"></label>
+      <div id="amDisp" style="font-size:12px;color:var(--text-2)"></div>
+      <label id="amObsBox" style="font-size:12px;font-weight:600;display:none">Motivo (de uma marca para outra é correção: lance também a troca de código no Protheus)<input id="amObs" class="form-input" style="width:100%" maxlength="300"></label>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-ghost" onclick="abrirMarcasDoItem('${itemId}','${armazemId}')">Voltar</button><button class="btn btn-primary" id="amGravar"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Acertar</button></div>
+    </div>`;
+  abrirModalGenerico('Acertar marca', html, '520px');
+  const disp = () => {
+    const a = document.getElementById('amArm').value, de = document.getElementById('amDe').value;
+    const tem = Number(r.saldos.find(x => x.armazem_id === a && x.marca_id === de)?.saldo || 0);
+    document.getElementById('amDisp').textContent = `Disponível ${de ? 'nesta marca' : 'sem marca definida'} neste armazém: ${fmtQtdMarca(tem)}`;
+    document.getElementById('amObsBox').style.display = de ? '' : 'none';
+  };
+  ['amArm', 'amDe'].forEach(id => document.getElementById(id).addEventListener('change', disp));
+  disp();
+  document.getElementById('amGravar').addEventListener('click', async () => {
+    const corpo = { armazem_id: document.getElementById('amArm').value, item_id: itemId, de_marca_id: document.getElementById('amDe').value,
+      para_marca_id: document.getElementById('amPara').value, quantidade: document.getElementById('amQtd').value, observacao: document.getElementById('amObs').value };
+    const res = await api('/estoque-marca/acertar', { method: 'POST', body: JSON.stringify(corpo) });
+    if (!res?.ok) { toast(res?.erro || 'Não foi possível acertar', 'error'); return; }
+    toast('Marca acertada', 'success');
+    const d = await api('/estoque-marca/saldos');
+    if (d?.ok && d.por_marca) { _estMarcas = d; renderEstoque(true); }
+    abrirMarcasDoItem(itemId, armazemId);
+  });
 }
 
 // Status do saldo (a tela e o Excel usam a mesma regra)
@@ -19013,7 +19121,7 @@ function renderEstoque(manterPagina) {
 
     return `<tr>
       <td>${statusTag}</td>
-      <td class="td-main" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(s.nome_item||'—')}${scTag}</td>
+      <td class="td-main" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(s.nome_item||'—')}${scTag}${estTagMarcas(s, item)}</td>
       <td class="td-mono" style="font-size:11px">${s.codigo_item||'—'}</td>
       <td class="td-armazem-col" style="display:none;font-size:10.5px;color:var(--text-2);line-height:1.3;white-space:normal;word-break:break-word">${escHtml(s.nome_armazem||'—')}</td>
       <td style="text-align:center;font-weight:600;color:${status==='critico'?'#ef4444':status==='baixo'?'#f59e0b':status==='acima'?'#a78bfa':'var(--text-1)'}">${s.saldo} ${item?.un_med||'UN'}</td>

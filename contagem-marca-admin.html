@@ -10,7 +10,8 @@
 <!-- Contagem por marca (15/12/2026) — tela provisória da migração para os códigos novos do Protheus.
      Usa o login do GCA (gca_token). Cria a contagem do armazém, gera o link ("Iniciar contagem": o armazém segue atendendo),
      trava o armazém só na hora da virada ("Travar para a virada"),
-     acompanha e confere cada marca contada contra a planilha de códigos novos: tem código / cadastrar / dúvida. -->
+     acompanha e confere cada marca contada contra a planilha de códigos novos: tem código / cadastrar / dúvida.
+     Virada da filial (16/12/2026): prévia com Excel, "Fazer a virada" (todos os armazéns juntos) e "Desfazer" (só administrador). -->
 <style>
 [hidden]{display:none!important}
 :root{
@@ -94,6 +95,10 @@ tr.item-h b{font-size:13px}
 .campo{display:flex;flex-direction:column;gap:4px}
 .campo label{font-size:12px;font-weight:600;color:var(--fg-3)}
 .vazio{padding:24px;text-align:center;color:var(--fg-3);border:1px dashed var(--line-2);border-radius:12px}
+.virada-avisos details{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--surface-2);margin-top:6px}
+.virada-avisos summary{cursor:pointer;font-size:13px}
+.virada-avisos ul{margin:8px 0 0 18px;padding:0;font-size:12.5px;color:var(--fg-2);display:flex;flex-direction:column;gap:3px}
+.janela ul{margin:0 0 0 18px;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13.5px}
 </style>
 </head>
 <body>
@@ -109,6 +114,9 @@ tr.item-h b{font-size:13px}
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 </svg>
 
@@ -129,6 +137,11 @@ tr.item-h b{font-size:13px}
       <label class="btn"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Importar planilha (Excel)<input type="file" id="codArquivo" accept=".xlsx,.xls,.csv" hidden></label>
       <span class="muted">Colunas CODIGO e DESCRIÇÃO (pode ser a planilha do Protheus como vem). Importar de novo atualiza.</span>
     </div>
+  </section>
+
+  <section class="card" id="cardVirada" hidden>
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> Virada da filial (todos os armazéns juntos)</h2>
+    <div id="viradaEstado"><p class="muted">Carregando...</p></div>
   </section>
 
   <section class="card">
@@ -180,6 +193,7 @@ async function iniciar() {
   if (!TOKEN) { $('semLogin').hidden = false; document.querySelectorAll('.card').forEach(c => c.hidden = true); return; }
   try { const u = JSON.parse(localStorage.getItem('gca_usuario') || '{}'); $('quem').textContent = u.nome || u.username || ''; } catch {}
   await carregarPainel();
+  carregarVirada();
   const salvo = sessionStorage.getItem('cm_armazem');
   if (salvo && _painel.armazens.some(a => a.id === salvo)) $('selArmazem').value = salvo;
   mudarArmazem();
@@ -234,6 +248,7 @@ function renderEstado() {
       </div>
       ${atual.status === 'ABERTA' ? '<p class="muted">Quem conta usa o mesmo acesso do portal de solicitação, com "pode inventário" marcado. O link só abre depois de "Iniciar contagem". O armazém continua atendendo durante a contagem.</p>' : ''}
       ${['CONTANDO', 'CONTADA'].includes(atual.status) && !travado ? '<p class="muted">O armazém segue atendendo. Cada item guarda o saldo do momento em que foi contado; o que entrar ou sair depois aparece na coluna "Mexeu depois" e é descontado na virada.</p>' : ''}
+      ${atual.status === 'VIRADA' ? '<p class="muted">Virada feita: esta conferência fica só para consulta. O código novo de cada marca agora se informa na Consulta de Estoque do GCA (clique no selo de marcas do item).</p>' : ''}
       ${travado ? '<p class="muted">Travado: nada entra nem sai deste armazém até a virada (sem liberação de urgência). "Destravar" devolve o armazém ao atendimento normal, sem perder a contagem.</p>' : ''}`;
   }
   if (anteriores.length) h += `<p class="muted">Canceladas antes: ${anteriores.map(c => `${dataHora(c.cancelado_em)} por ${esc(c.cancelado_por || '—')} (${esc(c.motivo_cancelamento || '')})`).join('; ')}</p>`;
@@ -288,7 +303,7 @@ async function carregarDetalhe(id) {
   if (!r.ok) { toast(r.erro || 'Não foi possível carregar o resultado.'); return; }
   r.itens.forEach(i => i.linhas.forEach(l => { l.sem_marca_item = !!i.sem_marca; }));
   _det = r; $('cardResultado').hidden = false;
-  $('btnAceitar').hidden = !_painel?.pode_administrar || !r.codigos_importados;
+  $('btnAceitar').hidden = !_painel?.pode_administrar || !r.codigos_importados || !['ABERTA', 'CONTANDO', 'CONTADA'].includes(r.contagem.status);
   renderResultado();
 }
 const sitDe = (l) => l.situacao || l.sugestao?.situacao || null;
@@ -350,7 +365,7 @@ function renderResultado() {
           ${l.situacao && l.conferido_por ? `<div class="desc-p">${esc(l.conferido_por)}</div>` : ''}</td>
         <td>${cod ? `<span class="cod">${esc(cod)}</span><div class="desc-p">${esc(descCod || '')}</div>` : ''}
           ${!cod && s === 'DUVIDA' && (l.sugestao?.opcoes || []).length ? `<div class="desc-p">${l.sugestao.opcoes.slice(0, 3).map(o => `${esc(o.codigo)} ${esc(o.descricao)}`).join('<br>')}</div>` : ''}</td>
-        <td>${adm ? `<div class="acoes"><button class="btn peq" data-acao="codigo" data-l="${l.id}">Tem código</button><button class="btn peq" data-acao="CADASTRAR" data-l="${l.id}">Cadastrar</button><button class="btn peq" data-acao="DUVIDA" data-l="${l.id}">Dúvida</button>${l.situacao ? `<button class="btn peq" data-acao="limpar" data-l="${l.id}" title="Volta para a sugestão">Desfazer</button>` : ''}${l.sem_estoque && aberta ? `<button class="btn peq perigo" data-acao="remover" data-l="${l.id}" title="Tirar esta marca sem estoque da lista" aria-label="Tirar a marca ${esc(l.marca)} da lista"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</div>` : ''}</td></tr>`;
+        <td>${adm && aberta ? `<div class="acoes"><button class="btn peq" data-acao="codigo" data-l="${l.id}">Tem código</button><button class="btn peq" data-acao="CADASTRAR" data-l="${l.id}">Cadastrar</button><button class="btn peq" data-acao="DUVIDA" data-l="${l.id}">Dúvida</button>${l.situacao ? `<button class="btn peq" data-acao="limpar" data-l="${l.id}" title="Volta para a sugestão">Desfazer</button>` : ''}${l.sem_estoque && aberta ? `<button class="btn peq perigo" data-acao="remover" data-l="${l.id}" title="Tirar esta marca sem estoque da lista" aria-label="Tirar a marca ${esc(l.marca)} da lista"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</div>` : ''}</td></tr>`;
     }
   }
   $('tabela').innerHTML = h || '<tr><td colspan="9"><div class="vazio">Nada com esse filtro.</div></td></tr>';
@@ -511,6 +526,161 @@ async function baixarExcel() {
   add(cadastrar, 'Cadastrar no Protheus', [40, 16, 9, 22, 12, 60]);
   add(duvidas, 'Dúvidas', [40, 16, 9, 22, 8, 80, 50]);
   XLSX.writeFile(wb, `Contagem por marca - ${_det.contagem.nome_armazem} - ${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.xlsx`);
+}
+
+// ── Virada da filial (16/12/2026) ──
+// A filial inteira passa para o estoque por marca de uma vez. A prévia não grava nada; "Fazer a virada"
+// confere no servidor que nada mudou desde a prévia (assinatura). "Desfazer" é só do administrador do sistema.
+const SIT_ARM = { PRONTO: ['Pronto', 'TEM_CODIGO'], FALTA_TRAVAR: ['Falta travar', 'DUVIDA'], CONTANDO: ['Contando', 'DUVIDA'], ABERTA: ['Não iniciada', 'DUVIDA'],
+  SEM_CONTAGEM: ['Sem contagem', 'CADASTRAR'], VIRADA: ['Conferir', 'CADASTRAR'], SEM_ESTOQUE: ['Sem estoque', ''] };
+const TIPO_AVISO = { NAO_CONTADO: 'Não contado (o saldo vai a 0)', ENTROU_DEPOIS: 'Entrou depois da contagem', SAIU_DEPOIS: 'Saiu depois da contagem', NEGATIVO: 'Saiu mais do que foi contado',
+  FORA_DA_LISTA: 'Fora da lista da contagem', ITEM_SEM_MARCA_CONFLITO: 'Sem marca num armazém e com marca em outro', CODIGO_DIFERENTE: 'Códigos diferentes para a mesma marca',
+  CODIGO_REPETIDO: 'Mesmo código em mais de uma marca', SEM_CODIGO: 'Item sem marca sem código novo' };
+let _sit = null, _previa = null;
+const ic = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
+const resumoTxt = (r) => r ? `${fmt(r.itens)} itens, ${fmt(r.marcas)} marcas (${fmt(r.marcas_sem_codigo)} sem código novo), ${fmt(r.itens_sem_marca)} itens sem marca, ${fmt(r.pecas)} peças${r.sem_marca_definida ? `, ${fmt(r.sem_marca_definida)} sem marca definida` : ''}.` : '';
+
+async function carregarVirada() {
+  const r = await api('/estoque-marca/situacao');
+  if (!r.ok) { $('cardVirada').hidden = true; return; }
+  _sit = r; $('cardVirada').hidden = false;
+  renderVirada();
+}
+function renderVirada() {
+  const s = _sit, v = s.virada;
+  const btnDesfazer = s.admin ? `<div class="linha"><button class="btn perigo" id="btnDesfazer">${ic('i-undo')} Desfazer a virada</button><span class="muted">Volta a filial inteira ao modelo antigo.</span></div>`
+    : '<p class="muted">Desfazer a virada: só o administrador do sistema.</p>';
+  let h;
+  if (s.por_marca) {
+    h = `<div class="aviso ok">${ic('i-check')}<span><b>Esta filial trabalha por marca desde ${dataHora(s.desde)}</b>${v?.feita_por ? ` · virada feita por ${esc(v.feita_por)}` : ''}<br>${esc(resumoTxt(v?.resumo))}</span></div>${btnDesfazer}`;
+  } else if (v && (v.status === 'FALHOU' || v.status === 'EM_ANDAMENTO')) {
+    h = `<div class="aviso bad">${ic('i-alert')}<span><b>${v.status === 'FALHOU' ? 'A virada parou no meio' : 'Virada em andamento'}</b> (${dataHora(v.feita_em)} por ${esc(v.feita_por || '—')})${v.erro ? `<br>${esc(v.erro)}` : ''}<br>Use "Desfazer a virada" para voltar tudo e tentar de novo.</span></div>${btnDesfazer}`;
+  } else {
+    h = `<p class="muted">A virada passa a filial inteira para o estoque por marca: cada item fica com o saldo de cada marca (o que a contagem achou, descontado o que entrou ou saiu depois) e cada marca com o código novo do Protheus. Precisa de todos os armazéns com estoque contados, finalizados e travados.${v?.status === 'DESFEITA' ? ` A última virada foi desfeita em ${dataHora(v.desfeita_em)} por ${esc(v.desfeita_por || '—')}.` : ''}</p>
+      <div class="linha"><button class="btn pri" id="btnPrevia">${ic('i-list')} Ver a prévia da virada</button></div>
+      <div id="previa" style="display:flex;flex-direction:column;gap:12px"></div>`;
+  }
+  $('viradaEstado').innerHTML = h;
+  $('btnPrevia')?.addEventListener('click', verPrevia);
+  $('btnDesfazer')?.addEventListener('click', abrirDesfazer);
+  if (_previa && !s.por_marca) renderPrevia();
+}
+async function verPrevia() {
+  const b = $('btnPrevia');
+  b.disabled = true; b.innerHTML = `${ic('i-list')} Montando a prévia...`;
+  const r = await api('/estoque-marca/virada/previa');
+  b.disabled = false; b.innerHTML = `${ic('i-list')} Ver a prévia de novo`;
+  if (!r.ok) { toast(r.erro || 'Não foi possível montar a prévia.'); return; }
+  _previa = r; renderPrevia();
+}
+function renderPrevia() {
+  const p = _previa, R = p.resumo;
+  const arms = p.armazens.map(a => {
+    const [rot, cls] = SIT_ARM[a.situacao] || [a.situacao, ''];
+    return `<tr><td><b>${esc(a.nome)}</b></td><td>${cls ? `<span class="sit ${cls}">${esc(rot)}</span>` : `<span class="tag-sm" style="margin:0">${esc(rot)}</span>`}</td>
+      <td class="muted">${esc(a.msg || (a.situacao === 'PRONTO' ? 'Contado, finalizado e travado.' : 'Nada em estoque: entra direto, vazio.'))}</td></tr>`;
+  }).join('');
+  const porTipo = {};
+  p.avisos.forEach(a => { (porTipo[a.tipo] ||= []).push(a); });
+  const avisos = Object.entries(porTipo).map(([t, lista]) => `<details><summary><b>${esc(TIPO_AVISO[t] || t)}</b> (${fmt(lista.length)})</summary><ul>
+      ${lista.slice(0, 200).map(a => `<li>${a.armazem ? `<b>${esc(a.armazem)}</b> · ` : ''}${a.item ? `${esc(a.item)}: ` : ''}${esc(a.msg)}</li>`).join('')}
+      ${lista.length > 200 ? `<li class="muted">... e mais ${fmt(lista.length - 200)} (estão no Excel)</li>` : ''}</ul></details>`).join('');
+  const kpi = (rot, val, dica) => `<div class="kpi"${dica ? ` title="${esc(dica)}"` : ''}><small>${esc(rot)}</small><b>${val}</b></div>`;
+  $('previa').innerHTML = `
+    <div style="overflow-x:auto"><table><thead><tr><th>Armazém</th><th>Situação</th><th></th></tr></thead><tbody>${arms}</tbody></table></div>
+    ${p.bloqueios.length ? `<div class="aviso bad">${ic('i-alert')}<span><b>Ainda não dá para virar:</b><br>${p.bloqueios.map(b => esc((b.armazem ? b.armazem + ': ' : '') + b.msg)).join('<br>')}</span></div>`
+      : `<div class="aviso ok">${ic('i-check')}<span><b>Tudo pronto para virar.</b> Baixe o Excel, confira e mande para quem cadastra no Protheus.</span></div>`}
+    <div class="kpis">
+      ${kpi('Itens', fmt(R.itens))}
+      ${kpi('Marcas', fmt(R.marcas), `${fmt(R.marcas_gestao_ca)} vêm dos CAs da Gestão de CA (sem peça no dia)`)}
+      ${kpi('Marcas sem código novo', fmt(R.marcas_sem_codigo), 'Ficam com o código em branco até alguém informar')}
+      ${kpi('Itens sem marca', fmt(R.itens_sem_marca))}
+      ${kpi('Peças', fmt(R.pecas))}
+      ${kpi('Sem marca definida', fmt(R.sem_marca_definida), 'Peças que entraram sem dizer a marca: acertar na Consulta de Estoque depois da virada')}
+      ${kpi('Ajuste no saldo', `+${fmt(R.entra)} / −${fmt(R.sai)}`, `${fmt(R.ajustes)} itens mudam de saldo para bater com a contagem`)}
+    </div>
+    ${avisos ? `<div class="virada-avisos"><b>Para conferir (${fmt(p.avisos.length)})</b>${avisos}</div>` : ''}
+    <div class="linha">
+      <button class="btn" id="btnExcelVirada">${ic('i-download')} Baixar Excel da prévia</button>
+      ${_sit?.pode_administrar ? `<button class="btn pri" id="btnVirar"${p.pode_virar ? '' : ' disabled'}>${ic('i-refresh')} Fazer a virada</button>` : ''}
+    </div>`;
+  $('btnExcelVirada').addEventListener('click', () => baixarExcelVirada().catch(e => toast(e.message)));
+  $('btnVirar')?.addEventListener('click', abrirVirar);
+}
+function janelaConfirmar({ titulo, corpo, palavra, botao, perigo, acao }) {
+  $('janelaConteudo').innerHTML = `<h2 style="margin:0;font-size:17px">${esc(titulo)}</h2>${corpo}
+    <div class="campo"><label for="jConf">Digite ${palavra} para confirmar</label><input class="txt" id="jConf" autocomplete="off" style="text-transform:uppercase"></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn ${perigo ? 'perigo' : 'pri'}" id="jOk" disabled>${esc(botao)}</button></div>`;
+  $('janela').hidden = false;
+  $('jConf').focus();
+  $('jConf').oninput = () => { $('jOk').disabled = $('jConf').value.trim().toUpperCase() !== palavra; };
+  $('jFechar').onclick = () => { $('janela').hidden = true; };
+  $('jOk').onclick = async () => {
+    $('jOk').disabled = true; $('jFechar').disabled = true; $('jOk').textContent = 'Aguarde... (pode levar alguns minutos)';
+    const fechou = await acao();
+    if (!fechou) { $('jOk').textContent = botao; $('jOk').disabled = false; $('jFechar').disabled = false; }
+  };
+}
+function abrirVirar() {
+  const p = _previa; if (!p?.pode_virar) return;
+  janelaConfirmar({
+    titulo: `Fazer a virada de ${p.filial}?`, palavra: 'VIRAR', botao: 'Fazer a virada',
+    corpo: `<ul>
+      <li>Cada item fica com o saldo de cada marca, como na prévia: ${esc(resumoTxt(p.resumo))}</li>
+      <li>O saldo do item passa a ser a soma das marcas: ${fmt(p.resumo.ajustes)} itens mudam (+${fmt(p.resumo.entra)} / −${fmt(p.resumo.sai)}), com a movimentação "Virada por marca".</li>
+      <li>Os armazéns destravam e voltam a atender, já por marca.</li>
+      <li>Baixe o Excel antes: é ele que vai para o Protheus.</li>
+      <li>Dá para desfazer depois (só o administrador do sistema).</li></ul>`,
+    acao: async () => {
+      const r = await api('/estoque-marca/virada', { method: 'POST', body: JSON.stringify({ confirmacao: 'VIRAR', assinatura: p.assinatura }) });
+      if (!r.ok) { toast(r.erro || 'Não foi possível virar.'); if (/mudou|parou/.test(r.erro || '')) { $('janela').hidden = true; _previa = null; await carregarVirada(); } return false; }
+      $('janela').hidden = true; _previa = null;
+      toast('Virada feita: a filial agora trabalha por marca.');
+      await carregarVirada(); await carregarPainel(); mudarArmazem();
+      return true;
+    },
+  });
+}
+function abrirDesfazer() {
+  janelaConfirmar({
+    titulo: 'Desfazer a virada desta filial?', palavra: 'DESFAZER', botao: 'Desfazer a virada', perigo: true,
+    corpo: `<ul>
+      <li>A filial volta ao modelo antigo (sem saldo por marca).</li>
+      <li>O saldo de cada item volta ao de antes da virada, mais o que entrou e saiu depois dela.</li>
+      <li>As marcas, os saldos por marca e as movimentações "Virada por marca" são apagados; os itens sem marca voltam ao código antigo.</li>
+      <li>As contagens voltam a "finalizada" e os armazéns ficam travados de novo, prontos para outra virada (ou para destravar).</li></ul>`,
+    acao: async () => {
+      const r = await api('/estoque-marca/virada/desfazer', { method: 'POST', body: JSON.stringify({ confirmacao: 'DESFAZER' }) });
+      if (!r.ok) { toast(r.erro || 'Não foi possível desfazer.'); return false; }
+      $('janela').hidden = true;
+      toast('Virada desfeita: a filial voltou ao modelo antigo.');
+      await carregarVirada(); await carregarPainel(); mudarArmazem();
+      return true;
+    },
+  });
+}
+async function baixarExcelVirada() {
+  const p = _previa; if (!p) return;
+  await carregarSheetJS();
+  const virada = [['Armazém', 'Item', 'Código antigo', 'UN', 'Marca', 'CA', 'Código novo', 'Quantidade da marca', 'Saldo GCA do item', 'Contado (item)', 'Mexeu depois (item)', 'Saldo final do item']];
+  p.linhas.forEach(l => virada.push([l.armazem || '(sem peça)', l.item, l.codigo_antigo, l.un, l.marca, l.ca, l.codigo_novo, l.quantidade, l.saldo_gca ?? '', l.contado ?? '', l.mexeu_depois ?? '', l.saldo_final_item ?? '']));
+  const carga = [['Armazém', 'Código novo', 'Item', 'Marca', 'CA', 'Quantidade', 'Código antigo (genérico)']];
+  p.linhas.filter(l => l.armazem && l.quantidade > 0 && l.codigo_novo).forEach(l => carga.push([l.armazem, l.codigo_novo, l.item, l.marca, l.ca, l.quantidade, l.codigo_antigo]));
+  const semCodigo = [['Armazém', 'Item', 'Código antigo', 'Marca', 'CA', 'Quantidade', 'Observação']];
+  p.linhas.filter(l => !l.codigo_novo && l.marca !== 'NADA NA PRATELEIRA').forEach(l => semCodigo.push([l.armazem || '(sem peça)', l.item, l.codigo_antigo, l.marca, l.ca, l.quantidade,
+    l.marca === 'SEM MARCA DEFINIDA' ? 'entrou sem dizer a marca: acertar na Consulta de Estoque' : l.marca === '(item sem marca)' ? 'item sem marca sem código novo' : 'marca sem código novo: cadastrar no Protheus']));
+  const avisos = [['Tipo', 'Armazém', 'Item', 'Aviso']];
+  p.avisos.forEach(a => avisos.push([TIPO_AVISO[a.tipo] || a.tipo, a.armazem, a.item, a.msg]));
+  const arms = [['Armazém', 'Situação', 'Observação']];
+  p.armazens.forEach(a => arms.push([a.nome, (SIT_ARM[a.situacao] || [a.situacao])[0], a.msg || '']));
+  const wb = XLSX.utils.book_new();
+  const add = (aoa, nome, larg) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = larg.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, nome); };
+  add(virada, 'Virada por marca', [22, 40, 16, 6, 24, 9, 14, 12, 12, 12, 12, 12]);
+  add(carga, 'Carga no Protheus', [22, 14, 40, 24, 9, 11, 18]);
+  add(semCodigo, 'Sem código novo', [22, 40, 16, 24, 9, 11, 50]);
+  add(avisos, 'Para conferir', [34, 22, 40, 90]);
+  add(arms, 'Armazéns', [26, 14, 60]);
+  XLSX.writeFile(wb, `Virada por marca - ${p.filial} - ${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}${p.pode_virar ? '' : ' (PREVIA COM PENDENCIAS)'}.xlsx`);
 }
 
 // ── Eventos ──
