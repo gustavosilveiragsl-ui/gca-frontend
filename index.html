@@ -29545,6 +29545,22 @@ function pcExcel() {
   XLSX.writeFile(wb, `conferencia_protheus_${String(c.criado_em || '').slice(0, 10)}.xlsx`);
 }
 
+// Filtros da tela de Lançamentos Protheus (a lista e o Excel usam os mesmos)
+function prFiltrosUrl() {
+  const tipo    = document.getElementById('prFiltroTipo')?.value||'';
+  const status  = document.getElementById('prFiltroStatus')?.value||'';
+  const armazem = document.getElementById('prFiltroArmazem')?.value||'';
+  const inicio  = document.getElementById('prFiltroInicio')?.value||'';
+  const fim     = document.getElementById('prFiltroFim')?.value||'';
+  let q = '';
+  if (tipo)    q += `&tipo=${tipo}`;
+  if (status)  q += `&status_protheus=${encodeURIComponent(status)}`;
+  if (armazem) q += `&armazem=${armazem}`;
+  if (inicio)  q += `&data_inicio=${inicio}`;
+  if (fim)     q += `&data_fim=${fim}`;
+  return q;
+}
+
 async function carregarProtheus(manterPagina) {
   if (!manterPagina) _prPagina = 1;
   const tbody = document.getElementById('prBody');
@@ -29552,19 +29568,7 @@ async function carregarProtheus(manterPagina) {
   tbody.innerHTML = '<tr class="loading-row"><td colspan="8"><div class="spinner"></div></td></tr>';
   _prSelecionados.clear();
 
-  const tipo    = document.getElementById('prFiltroTipo')?.value||'';
-  const status  = document.getElementById('prFiltroStatus')?.value||'';
-  const armazem = document.getElementById('prFiltroArmazem')?.value||'';
-  const inicio  = document.getElementById('prFiltroInicio')?.value||'';
-  const fim     = document.getElementById('prFiltroFim')?.value||'';
-
-  let url = `/movimentacoes?pagina=${_prPagina}&por_pagina=${_prPorPag}`;
-  if (tipo)    url += `&tipo=${tipo}`;
-  if (status)  url += `&status_protheus=${encodeURIComponent(status)}`;
-  if (armazem) url += `&armazem=${armazem}`;
-  if (inicio) url += `&data_inicio=${inicio}`;
-  if (fim)    url += `&data_fim=${fim}`;
-
+  const url = `/movimentacoes?pagina=${_prPagina}&por_pagina=${_prPorPag}${prFiltrosUrl()}`;
   const data = await api(url);
   if (!data) return;
 
@@ -36554,30 +36558,53 @@ function exportarSucata() {
 }
 
 // LANÇAMENTOS PROTHEUS
-function exportarProtheus() {
-  if (!_prData?.length) { toast('Nenhum lançamento carregado', 'warn'); return; }
-  const rows = _prData.map(m => ({
-    data: m.data ? formatarData(m.data) : '',
-    tipo: txtConc(m.tipo),
-    descricao: m.descricao || m.item_descricao || '',
-    codigo: m.codigo || m.item_codigo || '',
-    quantidade: m.quantidade || 0,
-    armazem: m.armazem || m.armazem_origem || '',
-    armazem_dest: m.armazem_destino || '',
-    usuario: m.usuario || '',
-    status: m.status_protheus || 'PENDENTE',
-  }));
-  gcaExportarExcel('Lancamentos_Protheus', rows, [
-    { key:'data',         label:'Data' },
-    { key:'tipo',         label:'Tipo' },
-    { key:'descricao',    label:'Item' },
-    { key:'codigo',       label:'Código' },
-    { key:'quantidade',   label:'Quantidade' },
-    { key:'armazem',      label:'Armazém Origem' },
-    { key:'armazem_dest', label:'Armazém Destino' },
-    { key:'usuario',      label:'Usuário' },
-    { key:'status',       label:'Status Protheus' },
-  ]);
+// Excel dos Lançamentos Protheus (16/12/2026): TODOS os lançamentos do filtro (não só a página aberta),
+// com o colaborador (nome, matrícula, setor e função). O armazém vinha vazio (campo errado).
+let _prExportando = false;
+async function exportarProtheus() {
+  if (_prExportando) return;
+  _prExportando = true;
+  try {
+    const todos = [];
+    const POR = 1000, MAX = 30000;
+    for (let pagina = 1; ; pagina++) {
+      if (pagina > 1) toast(`Preparando o Excel... ${todos.length} lançamentos`, 'info', 2000);
+      const d = await api(`/movimentacoes?pagina=${pagina}&por_pagina=${POR}${prFiltrosUrl()}`);
+      if (!d) return;
+      todos.push(...(d.registros || []));
+      if (pagina >= (d.totalPaginas || 1) || todos.length >= MAX) break;
+    }
+    if (!todos.length) { toast('Nenhum lançamento com esses filtros', 'warn'); return; }
+    const rows = todos.map(m => ({
+      data: m.data ? formatarData(m.data) : '',
+      tipo: txtConc(m.tipo),
+      descricao: m.descricao || m.item_descricao || '',
+      codigo: m.codigo || m.item_codigo || '',
+      quantidade: Number(m.quantidade) || 0,
+      armazem: m.nomeArmazem || m.nome_armazem || '',
+      colaborador: m.nomeColaborador || m.colaborador_nome || '',
+      matricula: m.matricula || '',
+      setor: m.setor || '',
+      funcao: m.funcao || '',
+      usuario: m.usuario || '',
+      status: m.status_protheus || 'PENDENTE',
+    }));
+    gcaExportarExcel('Lancamentos_Protheus', rows, [
+      { key:'data',        label:'Data' },
+      { key:'tipo',        label:'Tipo' },
+      { key:'descricao',   label:'Item' },
+      { key:'codigo',      label:'Código' },
+      { key:'quantidade',  label:'Quantidade' },
+      { key:'armazem',     label:'Armazém' },
+      { key:'colaborador', label:'Colaborador' },
+      { key:'matricula',   label:'Matrícula' },
+      { key:'setor',       label:'Setor' },
+      { key:'funcao',      label:'Função' },
+      { key:'usuario',     label:'Usuário' },
+      { key:'status',      label:'Status Protheus' },
+    ]);
+    if (todos.length >= MAX) toast(`O Excel saiu com os ${MAX} lançamentos mais recentes. Use as datas para pegar o resto.`, 'warn', 6000);
+  } finally { _prExportando = false; }
 }
 
 // CONSULTA DE ESTOQUE ENEL (com filtro de armazém via unidade)
