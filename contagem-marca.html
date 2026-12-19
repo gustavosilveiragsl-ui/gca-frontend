@@ -185,6 +185,7 @@ p{margin:0}
       <div class="t"><small>Contagem por marca</small><b id="appTitulo">—</b></div>
       <button class="btn-ic" id="btnAtualizar" aria-label="Atualizar"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </div>
+    <div id="avisoRecontagem" class="hidden" style="margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);font-size:13px;line-height:1.4"><b>Recontagem da virada.</b> Conte de novo só estes itens, separando por marca. Todos precisam ser recontados para finalizar.</div>
     <div class="progresso"><div class="barra"><i id="progressoFill" style="width:0%"></i></div><div class="txt"><span id="progressoTxt">0 de 0 contados</span><span id="appNome"></span></div></div>
   </header>
   <div class="wrap">
@@ -318,6 +319,7 @@ function mostrarApp(nomeArmazem, nome) {
   _poll = setInterval(() => { if (document.querySelectorAll('.folha-fundo:not(.hidden)').length === 0) carregar(); }, 6000);
 }
 
+let _recontagem = false;
 async function carregar() {
   const res = await api(`${BASE}/itens`);
   if (_finalizando) return;
@@ -326,7 +328,8 @@ async function carregar() {
     if (/Sessão|Token|Login/.test(res.erro || '')) { try { sessionStorage.removeItem('cm_sessao_' + TOKEN_LINK); } catch {} location.reload(); }
     return;
   }
-  _itens = res.itens; _marcasUsadas = res.marcas_usadas || [];
+  _itens = res.itens; _marcasUsadas = res.marcas_usadas || []; _recontagem = !!res.recontagem;
+  $('avisoRecontagem').classList.toggle('hidden', !_recontagem);
   $('progressoTxt').textContent = `${res.contados} de ${res.total} contados`;
   $('progressoFill').style.width = res.total ? `${(res.contados / res.total) * 100}%` : '0%';
   renderLista();
@@ -528,6 +531,12 @@ async function adicionarFora(itemId) {
 // ── Finalizar ──
 function tentarFinalizar() {
   const faltam = _itens.filter(i => i.total_contado == null).length;
+  if (_recontagem) {
+    $('finTexto').textContent = faltam > 0 ? `Ainda faltam ${faltam} ${faltam === 1 ? 'item' : 'itens'} para recontar: na recontagem todos precisam ser contados de novo.`
+      : 'Recontagem completa. Depois de finalizar ninguém conta mais nada por este link.';
+    $('modalFinalizar').classList.remove('hidden');
+    return;
+  }
   $('finTexto').textContent = (faltam > 0 ? `Ainda faltam ${faltam} ${faltam === 1 ? 'item' : 'itens'} sem contagem: ${faltam === 1 ? 'vai entrar' : 'vão entrar'} como 0 (nenhum na prateleira). ` : '')
     + 'Depois de finalizar ninguém conta mais nada por este link.';
   $('modalFinalizar').classList.remove('hidden');

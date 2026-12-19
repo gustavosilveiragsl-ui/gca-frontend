@@ -104,6 +104,11 @@ p{margin:0}
 .qtd{display:flex;align-items:center;gap:10px}
 .qtd button{width:56px;height:56px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--surface-2);font-size:26px;font-weight:600;color:var(--fg-2)}
 .qtd input{flex:1;min-width:0;height:56px;border-radius:var(--r);border:2px solid var(--accent);background:var(--surface);text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.marca-linha{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2)}
+.marca-linha b{font-size:14px}
+.marca-linha .qtd button{width:48px;height:48px;font-size:22px}
+.marca-linha .qtd input{height:48px;font-size:22px}
+.etq{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-line)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);box-shadow:var(--shadow)}
 @media (min-width:960px){.folha-fundo{align-items:center}.folha{border-radius:18px}}
@@ -167,6 +172,24 @@ p{margin:0}
       <div class="qtd"><button type="button" id="qtdMenos" aria-label="Menos um">−</button><input id="qtdInput" inputmode="decimal" autocomplete="off" placeholder="0"><button type="button" id="qtdMais" aria-label="Mais um">+</button></div></div>
     <div id="qtdErro" class="aviso bad hidden" role="alert"></div>
     <div class="grid2"><button class="btn" type="button" id="btnCancelarContar">Cancelar</button><button class="btn pri" type="button" id="btnConfirmarContar">Confirmar</button></div>
+  </div>
+</div>
+
+<!-- CONTAR POR MARCA (estoque por marca, bloco 7) -->
+<div class="folha-fundo hidden" id="modalMarcas">
+  <div class="folha" role="dialog" aria-modal="true" aria-labelledby="marcasItemNome">
+    <span class="alca" aria-hidden="true"></span>
+    <div><b style="font-size:17px" id="marcasItemNome">—</b><p class="muted" id="marcasItemCod">—</p></div>
+    <p class="muted">Conte cada marca separada. Marca que não está na prateleira: 0.</p>
+    <div id="marcasLista" style="display:flex;flex-direction:column;gap:10px"></div>
+    <button class="btn" type="button" id="btnOutraMarca"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Achei outra marca</button>
+    <div id="outraMarcaForm" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+      <div class="campo"><label for="outraMarcaNome">Marca (como está na peça)</label><input id="outraMarcaNome" autocomplete="off" style="text-transform:uppercase"></div>
+      <div class="campo"><label for="outraMarcaCa">CA (se tiver)</label><input id="outraMarcaCa" inputmode="numeric" autocomplete="off"></div>
+      <div class="grid2"><button class="btn" type="button" id="btnOutraCancelar">Cancelar</button><button class="btn pri" type="button" id="btnOutraAdicionar">Adicionar marca</button></div>
+    </div>
+    <div id="marcasErro" class="aviso bad hidden" role="alert"></div>
+    <div class="grid2"><button class="btn" type="button" id="btnMarcasCancelar">Cancelar</button><button class="btn pri" type="button" id="btnMarcasConfirmar">Confirmar</button></div>
   </div>
 </div>
 
@@ -265,7 +288,7 @@ function mostrarApp(nomeArmazem, anoMes, nome) {
   if (_pollTimer) clearInterval(_pollTimer);
   // "Tempo real" simples: várias pessoas contando ao mesmo tempo veem o progresso umas das outras.
   // Não atualiza com a janela de contar aberta, para não atrapalhar quem está digitando.
-  _pollTimer = setInterval(() => { if ($('modalContar').classList.contains('hidden') && $('modalFinalizar').classList.contains('hidden')) carregarItens(); }, 6000);
+  _pollTimer = setInterval(() => { if ($('modalContar').classList.contains('hidden') && $('modalMarcas').classList.contains('hidden') && $('modalFinalizar').classList.contains('hidden')) carregarItens(); }, 6000);
 }
 
 // Enquanto esta pessoa finaliza, a atualização automática não mexe na tela: o servidor marca o
@@ -290,30 +313,124 @@ async function carregarItens() {
   const av = $('avisoRecontagem');
   if (_recontagem) { av.textContent = `Recontagem (${_recontagem.rodada}ª contagem): conte só estes itens.`; av.classList.remove('hidden'); }
   else av.classList.add('hidden');
-  $('progressoTxt').textContent = `${res.contados} de ${res.total} ${_recontagem ? 'recontados' : 'contados'}`;
-  $('progressoFill').style.width = res.total ? `${(res.contados / res.total) * 100}%` : '0%';
+  // O andamento é por item (as marcas de um item contam como um)
+  const gs = montarGrupos(_itens);
+  const feitos = gs.filter(g => g.contado).length;
+  $('progressoTxt').textContent = `${feitos} de ${gs.length} ${_recontagem ? 'recontados' : 'contados'}`;
+  $('progressoFill').style.width = gs.length ? `${(feitos / gs.length) * 100}%` : '0%';
   renderLista();
 }
 
+// Estoque por marca (bloco 7, dez/2026): o item contado por marca chega como uma linha por marca e
+// aparece aqui como UM item; ao abrir, cada marca tem a sua quantidade.
+const nomeMarcaLinha = (l) => `${l.marca || 'SEM NOME'}${l.ca ? ` · CA ${l.ca}` : ''}`;
+function montarGrupos(itens) {
+  const grupos = [], porItem = new Map();
+  for (const l of itens) {
+    if (!l.por_marca) { grupos.push({ chave: l.id, linhas: [l], porMarca: false, nome: l.nome_item, codigo: l.codigo_item, un_med: l.un_med, base: l }); continue; }
+    let g = porItem.get(l.item_id);
+    if (!g) { g = { chave: 'M:' + l.item_id, item_id: l.item_id, linhas: [], porMarca: true, nome: l.nome_base || l.nome_item, codigo: '', un_med: l.un_med, base: l }; porItem.set(l.item_id, g); grupos.push(g); }
+    g.linhas.push(l);
+  }
+  grupos.forEach(g => { g.contado = g.linhas.every(l => l.saldo_contado != null); g.algum = g.linhas.some(l => l.saldo_contado != null); });
+  return grupos;
+}
+let _grupos = [];
 function renderLista() {
   const q = $('buscaInput').value.trim().toLowerCase();
-  let lista = _itens;
-  if (_filtro === 'pendentes') lista = lista.filter(i => i.saldo_contado == null);
-  if (_filtro === 'contados') lista = lista.filter(i => i.saldo_contado != null);
-  if (q) lista = lista.filter(i => (i.nome_item || '').toLowerCase().includes(q) || (i.codigo_item || '').toLowerCase().includes(q));
+  _grupos = montarGrupos(_itens);
+  let lista = _grupos;
+  if (_filtro === 'pendentes') lista = lista.filter(g => !g.contado);
+  if (_filtro === 'contados') lista = lista.filter(g => g.contado);
+  if (q) lista = lista.filter(g => (g.nome || '').toLowerCase().includes(q) || g.linhas.some(l => (l.codigo_item || '').toLowerCase().includes(q) || (l.marca || '').toLowerCase().includes(q)));
   const cont = $('listaItens');
   if (!lista.length) { cont.innerHTML = `<div class="vazio">${_itens.length ? 'Nenhum item com esse filtro.' : 'Nenhum item neste inventário.'}</div>`; return; }
-  cont.innerHTML = lista.map(it => {
-    const contado = it.saldo_contado != null;
+  cont.innerHTML = lista.map(g => {
+    const it = g.base;
     const posicao = formatarPosicao(it);
-    return `<div class="item ${contado ? 'contado' : ''}">
-      <span class="tx"><b>${escHtml(it.nome_item || '—')}</b>
-        <span class="sub">${escHtml(it.codigo_item || '')}${it.un_med ? ' · ' + escHtml(it.un_med) : ''}</span>
+    let sub, st;
+    if (g.porMarca) {
+      sub = `${g.linhas.length} ${g.linhas.length === 1 ? 'marca' : 'marcas'}${g.un_med ? ' · ' + escHtml(g.un_med) : ''}`;
+      st = g.contado ? `${ICONE_OK} ${g.linhas.map(l => `${escHtml(l.marca || '')} ${fmtNum(l.saldo_contado)}`).join(' · ')}`
+        : g.algum ? `${g.linhas.filter(l => l.saldo_contado != null).length} de ${g.linhas.length} marcas contadas` : 'Não contado';
+    } else {
+      sub = `${escHtml(it.codigo_item || '')}${it.un_med ? ' · ' + escHtml(it.un_med) : ''}`;
+      st = g.contado ? `${ICONE_OK} ${fmtNum(it.saldo_contado)} · ${escHtml(it.nome_contador || '')}` : 'Não contado';
+    }
+    return `<div class="item ${g.contado ? 'contado' : ''}">
+      <span class="tx"><b>${escHtml(g.nome || '—')}</b>
+        <span class="sub">${sub}</span>
         ${posicao ? `<span class="sub">${ICONE_PINO} ${escHtml(posicao)}</span>` : ''}
-        <span class="st">${contado ? `${ICONE_OK} ${fmtNum(it.saldo_contado)} · ${escHtml(it.nome_contador || '')}` : 'Não contado'}</span></span>
-      <button class="btn peq ${contado ? '' : 'pri'}" data-contar="${escHtml(it.id)}">${contado ? 'Mudar' : 'Contar'}</button>
+        <span class="st">${st}</span></span>
+      <button class="btn peq ${g.contado ? '' : 'pri'}" data-contar="${escHtml(g.chave)}">${g.contado ? 'Mudar' : 'Contar'}</button>
     </div>`;
   }).join('');
+}
+
+// ── Contar por marca ──
+let _grupoAtual = null;
+function abrirModalMarcas(chave) {
+  _grupoAtual = _grupos.find(g => g.chave === chave);
+  if (!_grupoAtual) return;
+  const posicao = formatarPosicao(_grupoAtual.base);
+  $('marcasItemNome').textContent = _grupoAtual.nome || '—';
+  $('marcasItemCod').textContent = (_grupoAtual.un_med || '') + (posicao ? ' · ' + posicao : '');
+  $('marcasErro').classList.add('hidden');
+  $('outraMarcaForm').classList.add('hidden'); $('btnOutraMarca').classList.remove('hidden');
+  renderMarcas({});
+  $('modalMarcas').classList.remove('hidden');
+}
+// valores = o que a pessoa já digitou (não se perde ao acrescentar uma marca)
+function renderMarcas(valores) {
+  $('marcasLista').innerHTML = _grupoAtual.linhas.map(l => {
+    const v = valores[l.id] !== undefined ? valores[l.id] : (l.saldo_contado != null ? String(l.saldo_contado).replace('.', ',') : '');
+    return `<div class="marca-linha"><b>${escHtml(nomeMarcaLinha(l))} ${l.marca_nova ? '<span class="etq">marca nova</span>' : ''}</b>
+      <div class="qtd"><button type="button" data-passo="-1" data-linha="${escHtml(l.id)}" aria-label="Menos um">−</button>
+      <input data-qtd="${escHtml(l.id)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${escHtml(v)}" aria-label="Quantidade de ${escHtml(nomeMarcaLinha(l))}">
+      <button type="button" data-passo="1" data-linha="${escHtml(l.id)}" aria-label="Mais um">+</button></div></div>`;
+  }).join('');
+}
+function valoresDigitados() {
+  const v = {};
+  document.querySelectorAll('#marcasLista [data-qtd]').forEach(i => { v[i.dataset.qtd] = i.value; });
+  return v;
+}
+function fecharModalMarcas() { $('modalMarcas').classList.add('hidden'); _grupoAtual = null; }
+async function adicionarOutraMarca() {
+  const marca = $('outraMarcaNome').value.trim().toUpperCase();
+  const ca = $('outraMarcaCa').value.trim();
+  const erro = $('marcasErro');
+  if (!marca) { erro.textContent = 'Escreva o nome da marca.'; erro.classList.remove('hidden'); return; }
+  const btn = $('btnOutraAdicionar'); btn.disabled = true;
+  const res = await api('/inventario/contagem/outra-marca', { method: 'POST', body: JSON.stringify({ item_id: _grupoAtual.item_id, marca, ca }) });
+  btn.disabled = false;
+  if (!res.ok) { erro.textContent = res.erro || 'Não foi possível adicionar a marca.'; erro.classList.remove('hidden'); return; }
+  erro.classList.add('hidden');
+  const valores = valoresDigitados();
+  if (!_grupoAtual.linhas.some(l => l.id === res.linha.id)) { _grupoAtual.linhas.push(res.linha); _itens.push(res.linha); }
+  else toast('Essa marca já estava na lista.');
+  $('outraMarcaNome').value = ''; $('outraMarcaCa').value = '';
+  $('outraMarcaForm').classList.add('hidden'); $('btnOutraMarca').classList.remove('hidden');
+  renderMarcas(valores);
+}
+async function confirmarMarcas() {
+  const erro = $('marcasErro');
+  const valores = valoresDigitados();
+  const lidos = [];
+  for (const l of _grupoAtual.linhas) {
+    const t = String(valores[l.id] ?? '').trim().replace(',', '.');
+    const n = t === '' ? NaN : Number(t);
+    if (isNaN(n) || n < 0) { erro.textContent = `Informe a quantidade de ${nomeMarcaLinha(l)} (0 se não achou nenhuma).`; erro.classList.remove('hidden'); return; }
+    lidos.push({ l, n });
+  }
+  const btn = $('btnMarcasConfirmar'); btn.disabled = true;
+  for (const { l, n } of lidos) {
+    if (l.saldo_contado != null && Number(l.saldo_contado) === n) continue;
+    const res = await api('/inventario/contagem/contar', { method: 'POST', body: JSON.stringify({ inventario_item_id: l.id, quantidade: n }) });
+    if (!res.ok) { btn.disabled = false; erro.textContent = `${nomeMarcaLinha(l)}: ${res.erro || 'não foi possível registrar.'}`; erro.classList.remove('hidden'); carregarItens(); return; }
+  }
+  btn.disabled = false;
+  fecharModalMarcas(); carregarItens();
 }
 
 function formatarPosicao(it) {
@@ -353,7 +470,7 @@ async function confirmarContagem() {
 }
 
 function tentarFinalizar() {
-  const faltam = _itens.filter(i => i.saldo_contado == null).length;
+  const faltam = montarGrupos(_itens).filter(g => !g.contado).length;
   const oQue = _recontagem ? 'a recontagem' : 'o inventário';
   $('finTitulo').textContent = `Finalizar ${oQue}?`;
   $('finTexto').textContent = faltam > 0
@@ -379,10 +496,12 @@ function mostrarTelaFinal(mensagemCustom, resultado) {
   $('telaLogin').classList.add('hidden');
   $('telaFinal').classList.remove('hidden');
   if (resultado?.recontagem) $('telaFinalTitulo').textContent = 'Recontagem finalizada';
-  $('telaFinalResumo').textContent = mensagemCustom
+  $('telaFinalResumo').textContent = (mensagemCustom
     || (resultado.recontagem
       ? `${resultado.divergentes_na_recontagem} de ${resultado.recontados} ${resultado.recontados === 1 ? 'item recontado' : 'itens recontados'} ainda com divergência. Acurácia do inventário: ${resultado.acuracia_pct.toFixed(1)}%.`
-      : `Acurácia: ${resultado.acuracia_pct.toFixed(1)}%. ${resultado.divergencias} de ${resultado.total} ${resultado.total === 1 ? 'item' : 'itens'} com divergência.`);
+      : `Acurácia: ${resultado.acuracia_pct.toFixed(1)}%. ${resultado.divergencias} de ${resultado.total} ${resultado.total === 1 ? 'item' : 'itens'} com divergência.`
+        + (resultado.trocas_marca ? ` Em ${resultado.trocas_marca} ${resultado.trocas_marca === 1 ? 'item' : 'itens'} o total bateu, mas a marca não.` : '')))
+    + (!mensagemCustom && resultado.marcas_definidas ? ` ${resultado.marcas_definidas} ${resultado.marcas_definidas === 1 ? 'peça que estava sem marca definida ganhou a marca contada' : 'peças que estavam sem marca definida ganharam a marca contada'}.` : '');
 }
 
 function escHtml(s) {
@@ -398,7 +517,22 @@ $('chips').addEventListener('click', (e) => {
   document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
   renderLista();
 });
-$('listaItens').addEventListener('click', (e) => { const b = e.target.closest('[data-contar]'); if (b) abrirModalContar(b.dataset.contar); });
+$('listaItens').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-contar]'); if (!b) return;
+  const g = _grupos.find(x => x.chave === b.dataset.contar);
+  if (g?.porMarca) abrirModalMarcas(g.chave); else abrirModalContar(b.dataset.contar);
+});
+$('marcasLista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-passo]'); if (!b) return;
+  const i = document.querySelector(`#marcasLista [data-qtd="${CSS.escape(b.dataset.linha)}"]`);
+  const atual = Number(String(i.value).replace(',', '.')); const n = Math.max(0, (isNaN(atual) ? 0 : atual) + Number(b.dataset.passo));
+  i.value = String(n).replace('.', ','); $('marcasErro').classList.add('hidden');
+});
+$('btnOutraMarca').addEventListener('click', () => { $('outraMarcaForm').classList.remove('hidden'); $('btnOutraMarca').classList.add('hidden'); setTimeout(() => $('outraMarcaNome').focus(), 50); });
+$('btnOutraCancelar').addEventListener('click', () => { $('outraMarcaForm').classList.add('hidden'); $('btnOutraMarca').classList.remove('hidden'); });
+$('btnOutraAdicionar').addEventListener('click', adicionarOutraMarca);
+$('btnMarcasCancelar').addEventListener('click', fecharModalMarcas);
+$('btnMarcasConfirmar').addEventListener('click', confirmarMarcas);
 $('btnAtualizar').addEventListener('click', () => { carregarItens(); toast('Lista atualizada.'); });
 $('btnFinalizar').addEventListener('click', tentarFinalizar);
 $('btnCancelarContar').addEventListener('click', fecharModalContar);
@@ -408,7 +542,7 @@ $('qtdMais').addEventListener('click', () => passoQtd(1));
 $('qtdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmarContagem(); } });
 $('btnFinVoltar').addEventListener('click', () => $('modalFinalizar').classList.add('hidden'));
 $('btnFinSim').addEventListener('click', finalizar);
-document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') _itemAtual = null; } }));
+document.querySelectorAll('.folha-fundo').forEach(f => f.addEventListener('click', (e) => { if (e.target === f) { f.classList.add('hidden'); if (f.id === 'modalContar') _itemAtual = null; if (f.id === 'modalMarcas') _grupoAtual = null; } }));
 
 iniciar();
 </script>

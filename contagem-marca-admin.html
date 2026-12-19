@@ -135,8 +135,10 @@ tr.item-h b{font-size:13px}
     <p class="muted" id="codStatus">—</p>
     <div class="linha" id="codAcoes" hidden>
       <label class="btn"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Importar planilha (Excel)<input type="file" id="codArquivo" accept=".xlsx,.xls,.csv" hidden></label>
-      <span class="muted">Colunas CODIGO e DESCRIÇÃO (pode ser a planilha do Protheus como vem). Importar de novo atualiza.</span>
+      <span class="muted">Colunas CODIGO e DESCRIÇÃO (pode ser a planilha do Protheus como vem, com uma ou várias abas). Importar de novo atualiza e acrescenta.</span>
+      <button class="btn" id="btnAgoraTem"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> Procurar de novo os "cadastrar"</button>
     </div>
+    <div id="agoraTem"></div>
   </section>
 
   <section class="card" id="cardVirada" hidden>
@@ -161,7 +163,7 @@ tr.item-h b{font-size:13px}
     </div>
     <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir. "Marca sem estoque" lança uma marca que a filial usa mas não tinha na prateleira (quem conta também pode lançar pelo celular): entra com 0, passa pela mesma conferência de código e, na virada, já fica criada para compra. "Não tem marca" é para o item que não tem marca nenhuma (ex.: boné, uniforme feito sob medida): conta só a quantidade, tem um código só e, na virada, segue sem marca. Quem conta também pode marcar pelo celular.</p>
     <div style="overflow-x:auto"><table>
-      <thead><tr><th>Item / marca</th><th>CA</th><th class="num">Saldo GCA</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num" title="Entrou (+) ou saiu (−) no GCA depois que o item foi contado. É descontado na virada.">Mexeu depois</th><th>Situação</th><th>Código novo</th><th></th></tr></thead>
+      <thead><tr><th>Item / marca</th><th>CA</th><th class="num">Saldo GCA</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num" title="Entrou (+) ou saiu (−) no GCA depois que o item foi contado. Na virada, vai para a marca se o item tem uma marca só; com 2 ou mais marcas, o item é recontado.">Mexeu depois</th><th>Situação</th><th>Código novo</th><th></th></tr></thead>
       <tbody id="tabela"></tbody>
     </table></div>
   </section>
@@ -247,9 +249,9 @@ function renderEstado() {
         ${adm && ['ABERTA', 'CONTANDO', 'CONTADA'].includes(atual.status) ? '<button class="btn perigo" id="btnCancelar">Cancelar contagem</button>' : ''}
       </div>
       ${atual.status === 'ABERTA' ? '<p class="muted">Quem conta usa o mesmo acesso do portal de solicitação, com "pode inventário" marcado. O link só abre depois de "Iniciar contagem". O armazém continua atendendo durante a contagem.</p>' : ''}
-      ${['CONTANDO', 'CONTADA'].includes(atual.status) && !travado ? '<p class="muted">O armazém segue atendendo. Cada item guarda o saldo do momento em que foi contado; o que entrar ou sair depois aparece na coluna "Mexeu depois" e é descontado na virada.</p>' : ''}
+      ${['CONTANDO', 'CONTADA'].includes(atual.status) && !travado ? '<p class="muted">O armazém segue atendendo. Cada item guarda o saldo do momento em que foi contado; o que entrar ou sair depois aparece na coluna "Mexeu depois". Na virada, isso vai para a marca quando o item tem uma marca só; com 2 ou mais marcas, o item entra na lista "Recontar".</p>' : ''}
       ${atual.status === 'VIRADA' ? '<p class="muted">Virada feita: esta conferência fica só para consulta. O código novo de cada marca agora se informa na Consulta de Estoque do GCA (clique no selo de marcas do item).</p>' : ''}
-      ${travado ? '<p class="muted">Travado: nada entra nem sai deste armazém até a virada (sem liberação de urgência). "Destravar" devolve o armazém ao atendimento normal, sem perder a contagem.</p>' : ''}`;
+      ${travado ? '<p class="muted">Travado: nada entra nem sai deste armazém até a virada (sem liberação de urgência). Só passa o lançamento liberado na tratativa de uma divergência desta contagem, e só daquele item. "Destravar" devolve o armazém ao atendimento normal, sem perder a contagem.</p>' : ''}`;
   }
   if (anteriores.length) h += `<p class="muted">Canceladas antes: ${anteriores.map(c => `${dataHora(c.cancelado_em)} por ${esc(c.cancelado_por || '—')} (${esc(c.motivo_cancelamento || '')})`).join('; ')}</p>`;
   $('estado').innerHTML = h;
@@ -272,7 +274,7 @@ async function criar() {
   await carregarPainel(); mudarArmazem();
 }
 async function iniciarContagem(c) {
-  if (!confirm(`Iniciar a contagem de ${c.nome_armazem}?\n\nO link passa a abrir. O armazém CONTINUA atendendo: o que entrar ou sair depois que cada item for contado é descontado na virada.`)) return;
+  if (!confirm(`Iniciar a contagem de ${c.nome_armazem}?\n\nO link passa a abrir. O armazém CONTINUA atendendo: o que entrar ou sair depois que cada item for contado aparece em "Mexeu depois" (item de uma marca só: vai para ela na virada; de 2 ou mais marcas: é recontado).`)) return;
   const r = await api(`/contagem-marca/${encodeURIComponent(c.id)}/iniciar`, { method: 'POST' });
   if (!r.ok) { toast(r.erro || 'Não foi possível iniciar.'); return; }
   toast('Contagem iniciada: o link já abre.');
@@ -478,17 +480,20 @@ async function importarCodigos(arquivo) {
   try {
     await carregarSheetJS();
     const wb = XLSX.read(await arquivo.arrayBuffer(), { type: 'array' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
-    const iCab = linhas.findIndex(r => r.some(c => semAc(c) === 'CODIGO') && r.some(c => semAc(c).startsWith('DESCRI')));
-    if (iCab < 0) { toast('Não achei as colunas CODIGO e DESCRIÇÃO na primeira aba.'); return; }
-    const cab = linhas[iCab].map(semAc);
-    const col = (pred) => cab.findIndex(pred);
-    const cCod = col(c => c === 'CODIGO'), cDesc = col(c => c.startsWith('DESCRI')), cGrupo = col(c => c === 'GRUPO'), cTipo = col(c => c === 'TIPO'), cUn = col(c => c.startsWith('UNIDADE') || c === 'UM' || c === 'UN');
-    const dados = linhas.slice(iCab + 1).map(r => ({ codigo: String(r[cCod] || '').trim(), descricao: String(r[cDesc] || '').trim(), grupo: cGrupo >= 0 ? String(r[cGrupo] || '').trim() : '', tipo: cTipo >= 0 ? String(r[cTipo] || '').trim() : '', un: cUn >= 0 ? String(r[cUn] || '').trim() : '' }))
-      .filter(d => d.codigo && d.descricao);
+    // Todas as abas: a planilha de cargas traz uma aba por data (19/12/2026). Código repetido: vale a última aba.
+    const porCodigo = new Map(), lidas = [], semColunas = [];
+    for (const nomeAba of wb.SheetNames) {
+      const l = lerAbaCodigos(wb.Sheets[nomeAba]);
+      if (!l) { if (XLSX.utils.sheet_to_json(wb.Sheets[nomeAba], { header: 1 }).length) semColunas.push(nomeAba); continue; }
+      lidas.push([nomeAba, l.length]);
+      l.forEach(d => porCodigo.set(d.codigo, d));
+    }
+    if (!lidas.length) { toast('Não achei as colunas CODIGO e DESCRIÇÃO em nenhuma aba.'); return; }
+    const dados = [...porCodigo.values()];
     if (!dados.length) { toast('A planilha não tem linhas com código e descrição.'); return; }
-    if (!confirm(`Importar ${fmt(dados.length)} códigos da planilha "${arquivo.name}"? Os que já existem são atualizados.`)) return;
+    if (!confirm(`Importar ${fmt(dados.length)} códigos da planilha "${arquivo.name}"? Os que já existem são atualizados; nenhum é apagado.`
+      + (lidas.length > 1 ? `\n\nAbas lidas (${lidas.length}):\n${lidas.map(([n, q]) => `${n}: ${fmt(q)}`).join('\n')}` : '')
+      + (semColunas.length ? `\n\nAbas sem as colunas CODIGO e DESCRIÇÃO (ficam de fora): ${semColunas.join(', ')}` : ''))) return;
     let gravadas = 0, ignoradas = 0;
     for (let k = 0; k < dados.length; k += 1000) {
       toast(`Importando... ${fmt(Math.min(k + 1000, dados.length))} de ${fmt(dados.length)}`);
@@ -499,7 +504,61 @@ async function importarCodigos(arquivo) {
     toast(`Planilha importada: ${fmt(gravadas)} códigos${ignoradas ? `, ${fmt(ignoradas)} linhas ignoradas` : ''}.`);
     await carregarPainel();
     if (_det) await carregarDetalhe(_det.contagem.id);
+    await verAgoraTem(true);
   } catch (e) { toast(e.message || 'Erro ao ler a planilha.'); }
+}
+// Uma aba da planilha de códigos: [{ codigo, descricao, grupo, tipo, un }] ou null (aba sem as colunas)
+function lerAbaCodigos(ws) {
+  const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+  const iCab = linhas.findIndex(r => r.some(c => semAc(c) === 'CODIGO') && r.some(c => semAc(c).startsWith('DESCRI')));
+  if (iCab < 0) return null;
+  const cab = linhas[iCab].map(semAc);
+  const col = (pred) => cab.findIndex(pred);
+  const cCod = col(c => c === 'CODIGO'), cDesc = col(c => c.startsWith('DESCRI')), cGrupo = col(c => c === 'GRUPO'), cTipo = col(c => c === 'TIPO'), cUn = col(c => c.startsWith('UNIDADE') || c.startsWith('UN MEDIDA') || c === 'UM' || c === 'UN');
+  const txt = (r, c) => (c >= 0 ? String(r[c] || '').trim() : '');
+  return linhas.slice(iCab + 1).map(r => ({ codigo: txt(r, cCod), descricao: txt(r, cDesc), grupo: txt(r, cGrupo), tipo: txt(r, cTipo), un: txt(r, cUn) }))
+    .filter(d => d.codigo && d.descricao);
+}
+
+// ── "Agora têm código" (19/12/2026): o que já foi respondido como "cadastrar" ou "dúvida" e a planilha nova trouxe ──
+let _agora = null;
+async function verAgoraTem(depoisDeImportar) {
+  const b = $('btnAgoraTem');
+  b.disabled = true;
+  const r = await api('/contagem-marca/codigos/agora-tem');
+  b.disabled = false;
+  if (!r.ok) { toast(r.erro || 'Não foi possível procurar.'); return; }
+  _agora = r;
+  renderAgoraTem();
+  if (!r.certas.length && !r.parecidas.length && !depoisDeImportar) toast('Nenhum "cadastrar" ou "dúvida" ganhou código na planilha.');
+}
+function renderAgoraTem() {
+  const { certas, parecidas } = _agora || { certas: [], parecidas: [] };
+  const pode = !!_painel?.pode_administrar;
+  const nomeMarca = (l) => l.marca ? `${esc(l.marca)}${l.ca ? ` · CA ${esc(l.ca)}` : ''}` : '<span class="muted">item sem marca</span>';
+  $('agoraTem').innerHTML = !certas.length && !parecidas.length ? '' : `
+    ${certas.length ? `<div class="aviso info" style="flex-direction:column;align-items:stretch">
+      <span><b>${fmt(certas.length)} ${certas.length === 1 ? 'marca que estava' : 'marcas que estavam'} como "cadastrar" ou "dúvida" agora ${certas.length === 1 ? 'tem' : 'têm'} código.</b> Confira e aceite de uma vez. Quem já tinha código não muda.</span>
+      <div style="overflow-x:auto;max-height:420px"><table><thead><tr><th>${pode ? '<input type="checkbox" id="agTodas" checked aria-label="Marcar todas">' : ''}</th><th>Item</th><th>Marca</th><th>Armazém</th><th>Estava</th><th>Código novo</th></tr></thead><tbody>
+      ${certas.map(l => `<tr><td>${pode ? `<input type="checkbox" class="ag" value="${l.linha_id}" checked aria-label="Aceitar">` : ''}</td><td><b>${esc(l.item)}</b><div class="desc-p">${esc(l.codigo_antigo)}</div></td><td>${nomeMarca(l)}</td><td class="muted">${esc(l.armazem)}</td>
+        <td><span class="sit ${l.situacao}">${ROT[l.situacao]}</span></td><td><span class="cod">${esc(l.codigo)}</span><div class="desc-p">${esc(l.descricao)}</div></td></tr>`).join('')}
+      </tbody></table></div>
+      ${pode ? `<div class="linha"><button class="btn pri" id="agAceitar">${ic('i-check')} Aceitar os marcados</button></div>` : ''}</div>` : ''}
+    ${parecidas.length ? `<div class="virada-avisos"><details><summary><b>"Cadastrar" que agora têm código parecido</b> (${fmt(parecidas.length)}): confira um a um na lista da contagem</summary><ul>
+      ${parecidas.slice(0, 200).map(l => `<li><b>${esc(l.item)}</b> ${nomeMarca(l)} (${esc(l.armazem)}): ${l.opcoes.map(o => `<span class="cod">${esc(o.codigo)}</span> ${esc(o.descricao)}`).join('; ')}</li>`).join('')}</ul></details></div>` : ''}`;
+  $('agTodas')?.addEventListener('change', (e) => document.querySelectorAll('.ag').forEach(c => { c.checked = e.target.checked; }));
+  $('agAceitar')?.addEventListener('click', aceitarAgoraTem);
+}
+async function aceitarAgoraTem() {
+  const ids = [...document.querySelectorAll('.ag:checked')].map(c => Number(c.value));
+  if (!ids.length) { toast('Marque pelo menos uma linha.'); return; }
+  $('agAceitar').disabled = true;
+  const r = await api('/contagem-marca/codigos/agora-tem', { method: 'POST', body: JSON.stringify({ linhas: ids }) });
+  if (!r.ok) { $('agAceitar').disabled = false; toast(r.erro || 'Não foi possível aceitar.'); return; }
+  toast(`${fmt(r.gravadas)} ${r.gravadas === 1 ? 'código aceito' : 'códigos aceitos'}.`);
+  if (_det) await carregarDetalhe(_det.contagem.id);
+  await verAgoraTem(true);
+  if (_previa) await verPrevia();
 }
 
 // ── Excel do resultado ──
@@ -532,11 +591,13 @@ async function baixarExcel() {
 // A filial inteira passa para o estoque por marca de uma vez. A prévia não grava nada; "Fazer a virada"
 // confere no servidor que nada mudou desde a prévia (assinatura). "Desfazer" é só do administrador do sistema.
 const SIT_ARM = { PRONTO: ['Pronto', 'TEM_CODIGO'], FALTA_TRAVAR: ['Falta travar', 'DUVIDA'], CONTANDO: ['Contando', 'DUVIDA'], ABERTA: ['Não iniciada', 'DUVIDA'],
-  SEM_CONTAGEM: ['Sem contagem', 'CADASTRAR'], VIRADA: ['Conferir', 'CADASTRAR'], SEM_ESTOQUE: ['Sem estoque', ''] };
+  SEM_CONTAGEM: ['Sem contagem', 'CADASTRAR'], SEM_CONTAR: ['Vira sem contar', 'TEM_CODIGO'], VIRADA: ['Conferir', 'CADASTRAR'], SEM_ESTOQUE: ['Sem estoque', ''] };
 const TIPO_AVISO = { NAO_CONTADO: 'Não contado (o saldo vai a 0)', ENTROU_DEPOIS: 'Entrou depois da contagem', SAIU_DEPOIS: 'Saiu depois da contagem', NEGATIVO: 'Saiu mais do que foi contado',
   FORA_DA_LISTA: 'Fora da lista da contagem', ITEM_SEM_MARCA_CONFLITO: 'Sem marca num armazém e com marca em outro', CODIGO_DIFERENTE: 'Códigos diferentes para a mesma marca',
+  NEGATIVO_SEM_CONTAR: 'Saldo negativo em armazém que vira sem contar',
   CODIGO_REPETIDO: 'Mesmo código em mais de uma marca', SEM_CODIGO: 'Item sem marca sem código novo' };
 let _sit = null, _previa = null;
+const _semContar = new Set();   // armazéns que a pessoa marcou "Virar sem contar"
 const ic = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
 const resumoTxt = (r) => r ? `${fmt(r.itens)} itens, ${fmt(r.marcas)} marcas (${fmt(r.marcas_sem_codigo)} sem código novo), ${fmt(r.itens_sem_marca)} itens sem marca, ${fmt(r.pecas)} peças${r.sem_marca_definida ? `, ${fmt(r.sem_marca_definida)} sem marca definida` : ''}.` : '';
 
@@ -556,7 +617,7 @@ function renderVirada() {
   } else if (v && (v.status === 'FALHOU' || v.status === 'EM_ANDAMENTO')) {
     h = `<div class="aviso bad">${ic('i-alert')}<span><b>${v.status === 'FALHOU' ? 'A virada parou no meio' : 'Virada em andamento'}</b> (${dataHora(v.feita_em)} por ${esc(v.feita_por || '—')})${v.erro ? `<br>${esc(v.erro)}` : ''}<br>Use "Desfazer a virada" para voltar tudo e tentar de novo.</span></div>${btnDesfazer}`;
   } else {
-    h = `<p class="muted">A virada passa a filial inteira para o estoque por marca: cada item fica com o saldo de cada marca (o que a contagem achou, descontado o que entrou ou saiu depois) e cada marca com o código novo do Protheus. Precisa de todos os armazéns com estoque contados, finalizados e travados.${v?.status === 'DESFEITA' ? ` A última virada foi desfeita em ${dataHora(v.desfeita_em)} por ${esc(v.desfeita_por || '—')}.` : ''}</p>
+    h = `<p class="muted">A virada passa a filial inteira para o estoque por marca: o saldo de cada item é dividido entre as marcas que a contagem achou, e cada marca fica com o código novo do Protheus. O saldo total do item não muda: a diferença da contagem vira divergência e é tratada antes, como no inventário. Precisa dos armazéns contados, finalizados e travados, sem divergência para tratar e sem item para recontar. O armazém secundário que não vai ser contado é marcado na prévia como "Virar sem contar".${v?.status === 'DESFEITA' ? ` A última virada foi desfeita em ${dataHora(v.desfeita_em)} por ${esc(v.desfeita_por || '—')}.` : ''}</p>
       <div class="linha"><button class="btn pri" id="btnPrevia">${ic('i-list')} Ver a prévia da virada</button></div>
       <div id="previa" style="display:flex;flex-direction:column;gap:12px"></div>`;
   }
@@ -568,7 +629,7 @@ function renderVirada() {
 async function verPrevia() {
   const b = $('btnPrevia');
   b.disabled = true; b.innerHTML = `${ic('i-list')} Montando a prévia...`;
-  const r = await api('/estoque-marca/virada/previa');
+  const r = await api(`/estoque-marca/virada/previa${_semContar.size ? `?sem_contar=${encodeURIComponent([..._semContar].join(','))}` : ''}`);
   b.disabled = false; b.innerHTML = `${ic('i-list')} Ver a prévia de novo`;
   if (!r.ok) { toast(r.erro || 'Não foi possível montar a prévia.'); return; }
   _previa = r; renderPrevia();
@@ -578,7 +639,8 @@ function renderPrevia() {
   const arms = p.armazens.map(a => {
     const [rot, cls] = SIT_ARM[a.situacao] || [a.situacao, ''];
     return `<tr><td><b>${esc(a.nome)}</b></td><td>${cls ? `<span class="sit ${cls}">${esc(rot)}</span>` : `<span class="tag-sm" style="margin:0">${esc(rot)}</span>`}</td>
-      <td class="muted">${esc(a.msg || (a.situacao === 'PRONTO' ? 'Contado, finalizado e travado.' : 'Nada em estoque: entra direto, vazio.'))}</td></tr>`;
+      <td class="muted">${esc(a.situacao === 'SEM_CONTAGEM' ? 'Armazém com estoque e sem contagem por marca.' : a.msg || (a.situacao === 'PRONTO' ? 'Contado, finalizado e travado.' : a.situacao === 'SEM_CONTAR' ? `${fmt(a.itens)} itens, ${fmt(a.pecas)} peças: o saldo continua igual e as peças entram sem marca definida.` : 'Nada em estoque: entra direto, vazio.'))}
+        ${['SEM_CONTAGEM', 'SEM_CONTAR'].includes(a.situacao) && _sit?.pode_administrar ? `<label style="display:flex;gap:7px;align-items:center;margin-top:5px;color:var(--fg);font-weight:600;cursor:pointer"><input type="checkbox" data-semcontar="${esc(a.id)}"${a.situacao === 'SEM_CONTAR' ? ' checked' : ''}> Virar sem contar este armazém</label>` : ''}</td></tr>`;
   }).join('');
   const porTipo = {};
   p.avisos.forEach(a => { (porTipo[a.tipo] ||= []).push(a); });
@@ -596,9 +658,12 @@ function renderPrevia() {
       ${kpi('Marcas sem código novo', fmt(R.marcas_sem_codigo), 'Ficam com o código em branco até alguém informar')}
       ${kpi('Itens sem marca', fmt(R.itens_sem_marca))}
       ${kpi('Peças', fmt(R.pecas))}
-      ${kpi('Sem marca definida', fmt(R.sem_marca_definida), 'Peças que entraram sem dizer a marca: acertar na Consulta de Estoque depois da virada')}
-      ${kpi('Ajuste no saldo', `+${fmt(R.entra)} / −${fmt(R.sai)}`, `${fmt(R.ajustes)} itens mudam de saldo para bater com a contagem`)}
+      ${kpi('Sem marca definida', fmt(R.sem_marca_definida), 'Peças do armazém que vira sem contar e peças contadas sem saber a marca: depois da virada, a marca se informa em "Definir marcas" (Consulta de Estoque), na entrega ou no próximo inventário')}
+      ${kpi('Para recontar', fmt(R.recontar || 0), 'Itens que precisam ser contados de novo na noite da virada')}
+      ${kpi('Divergências sem tratar', fmt(R.divergencias_sem_tratar || 0), 'Diferença da contagem com o sistema: tratar no Inventário (avulso "Contagem por marca")')}
     </div>
+    ${prDivergencias(p)}
+    ${prRecontar(p)}
     ${avisos ? `<div class="virada-avisos"><b>Para conferir (${fmt(p.avisos.length)})</b>${avisos}</div>` : ''}
     <div class="linha">
       <button class="btn" id="btnExcelVirada">${ic('i-download')} Baixar Excel da prévia</button>
@@ -606,6 +671,49 @@ function renderPrevia() {
     </div>`;
   $('btnExcelVirada').addEventListener('click', () => baixarExcelVirada().catch(e => toast(e.message)));
   $('btnVirar')?.addEventListener('click', abrirVirar);
+  document.querySelectorAll('[data-semcontar]').forEach(c => c.addEventListener('change', async () => {
+    if (c.checked) _semContar.add(c.dataset.semcontar); else _semContar.delete(c.dataset.semcontar);
+    document.querySelectorAll('[data-semcontar]').forEach(x => { x.disabled = true; });
+    await verPrevia();
+  }));
+  document.querySelectorAll('[data-recontar]').forEach(b => b.addEventListener('click', () => abrirRecontagem(b.dataset.recontar, b.dataset.nome, b)));
+}
+// Bloco 6 (17/12/2026): divergências da contagem sem tratar e a lista "Recontar"
+const MOTIVO_RECONTAR = { NAO_CONTADO: 'Ninguém contou', MEXEU_DEPOIS: 'Mexeu depois (2+ marcas)', MEXEU_SEM_MARCA: 'Mexeu depois', FORA_DA_LISTA: 'Fora da lista', ADICIONADO: 'Adicionado' };
+const sinalNum = (v) => `${Number(v) > 0 ? '+' : ''}${fmt(v)}`;
+function prDivergencias(p) {
+  const l = p.divergencias_pendentes || [];
+  if (!l.length) return '';
+  return `<div class="aviso bad" style="flex-direction:column;align-items:stretch">
+    <span>${ic('i-alert')} <b>${fmt(l.length)} divergência(s) da contagem sem tratar.</b> A diferença entre o contado e o sistema é tratada no GCA, na tela do Inventário (avulso "Contagem por marca" de cada armazém): justificativa, lançamento esquecido, perda ou sobra. O item fica travado até bater.</span>
+    <div style="overflow-x:auto"><table><thead><tr><th>Armazém</th><th>Item</th><th style="text-align:right">Diferença</th><th>Situação</th><th>Prazo</th></tr></thead><tbody>
+    ${l.slice(0, 300).map(d => `<tr><td>${esc(d.nome_armazem || '')}</td><td>${esc(d.nome_item || '')}</td><td style="text-align:right;font-weight:700">${sinalNum(d.diferenca)}</td>
+      <td>${esc(d.tratativa_status === 'EM_TRATATIVA' ? 'Em tratativa' : 'Esperando a justificativa')}</td><td class="muted">${d.prazo ? dataHora(d.prazo) : ''}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
+function prRecontar(p) {
+  const l = p.recontar || [];
+  if (!l.length) return '';
+  const porArm = new Map();
+  l.forEach(r => { const g = porArm.get(r.contagem_id) || { nome: r.armazem, itens: [] }; g.itens.push(r); porArm.set(r.contagem_id, g); });
+  return `<div class="virada-avisos"><b>Recontar na noite da virada (${fmt(l.length)})</b>
+    <p class="muted" style="margin:4px 0 8px">Com o armazém travado, "Abrir recontagem" reabre o mesmo link do celular só com estes itens. Uma marca só: o que mexeu vai para ela, sem recontar.</p>
+    ${[...porArm].map(([cid, g]) => `<details open><summary><b>${esc(g.nome)}</b> (${fmt(g.itens.length)})</summary>
+      <div style="overflow-x:auto"><table><thead><tr><th>Item</th><th>Por quê</th><th style="text-align:right">Sistema</th><th style="text-align:right">Contado</th></tr></thead><tbody>
+      ${g.itens.map(r => `<tr><td>${esc(r.item)}<div class="muted" style="font-size:11px">${esc(r.codigo || '')}</div></td><td><span class="tag-sm" style="margin:0">${esc(MOTIVO_RECONTAR[r.motivo] || r.motivo)}</span> <span class="muted">${esc(r.msg)}</span></td>
+        <td style="text-align:right">${fmt(r.saldo)}</td><td style="text-align:right">${r.contado == null ? '—' : fmt(r.contado)}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${_sit?.pode_administrar ? `<div class="linha" style="margin-top:6px"><button class="btn" data-recontar="${esc(cid)}" data-nome="${esc(g.nome)}">${ic('i-refresh')} Abrir recontagem de ${esc(g.nome)}</button></div>` : ''}
+    </details>`).join('')}</div>`;
+}
+async function abrirRecontagem(contagemId, nome, btn) {
+  if (!confirm(`Abrir a recontagem de ${nome}? O mesmo link do celular passa a mostrar só os itens da lista "Recontar".`)) return;
+  if (btn) btn.disabled = true;
+  const r = await api(`/contagem-marca/${encodeURIComponent(contagemId)}/recontagem`, { method: 'POST' });
+  if (btn) btn.disabled = false;
+  if (!r.ok) { toast(r.erro || 'Não foi possível abrir a recontagem.'); return; }
+  toast(`Recontagem aberta: ${fmt(r.itens)} item(ns). O link do celular de ${nome} já mostra só eles.`);
+  await carregarPainel(); await verPrevia();
 }
 function janelaConfirmar({ titulo, corpo, palavra, botao, perigo, acao }) {
   $('janelaConteudo').innerHTML = `<h2 style="margin:0;font-size:17px">${esc(titulo)}</h2>${corpo}
@@ -627,12 +735,13 @@ function abrirVirar() {
     titulo: `Fazer a virada de ${p.filial}?`, palavra: 'VIRAR', botao: 'Fazer a virada',
     corpo: `<ul>
       <li>Cada item fica com o saldo de cada marca, como na prévia: ${esc(resumoTxt(p.resumo))}</li>
-      <li>O saldo do item passa a ser a soma das marcas: ${fmt(p.resumo.ajustes)} itens mudam (+${fmt(p.resumo.entra)} / −${fmt(p.resumo.sai)}), com a movimentação "Virada por marca".</li>
+      <li>O saldo total dos itens não muda: ele só é dividido entre as marcas (as diferenças da contagem já foram tratadas como divergência).</li>
+      ${p.armazens.some(a => a.situacao === 'SEM_CONTAR') ? `<li><b>Viram sem contar:</b> ${esc(p.armazens.filter(a => a.situacao === 'SEM_CONTAR').map(a => `${a.nome} (${fmt(a.pecas)} peças)`).join('; '))}. O saldo continua igual; a marca se informa depois, em "Definir marcas", na entrega ou no próximo inventário.</li>` : ''}
       <li>Os armazéns destravam e voltam a atender, já por marca.</li>
       <li>Baixe o Excel antes: é ele que vai para o Protheus.</li>
       <li>Dá para desfazer depois (só o administrador do sistema).</li></ul>`,
     acao: async () => {
-      const r = await api('/estoque-marca/virada', { method: 'POST', body: JSON.stringify({ confirmacao: 'VIRAR', assinatura: p.assinatura }) });
+      const r = await api('/estoque-marca/virada', { method: 'POST', body: JSON.stringify({ confirmacao: 'VIRAR', assinatura: p.assinatura, sem_contar: p.armazens.filter(a => a.situacao === 'SEM_CONTAR').map(a => a.id) }) });
       if (!r.ok) { toast(r.erro || 'Não foi possível virar.'); if (/mudou|parou/.test(r.erro || '')) { $('janela').hidden = true; _previa = null; await carregarVirada(); } return false; }
       $('janela').hidden = true; _previa = null;
       toast('Virada feita: a filial agora trabalha por marca.');
@@ -668,9 +777,13 @@ async function baixarExcelVirada() {
   p.linhas.filter(l => l.armazem && l.quantidade > 0 && l.codigo_novo).forEach(l => carga.push([l.armazem, l.codigo_novo, l.item, l.marca, l.ca, l.quantidade, l.codigo_antigo]));
   const semCodigo = [['Armazém', 'Item', 'Código antigo', 'Marca', 'CA', 'Quantidade', 'Observação']];
   p.linhas.filter(l => !l.codigo_novo && l.marca !== 'NADA NA PRATELEIRA').forEach(l => semCodigo.push([l.armazem || '(sem peça)', l.item, l.codigo_antigo, l.marca, l.ca, l.quantidade,
-    l.marca === 'SEM MARCA DEFINIDA' ? 'entrou sem dizer a marca: acertar na Consulta de Estoque' : l.marca === '(item sem marca)' ? 'item sem marca sem código novo' : 'marca sem código novo: cadastrar no Protheus']));
+    l.sem_contar ? 'armazém virou sem contar: a marca se informa em "Definir marcas" (Consulta de Estoque), na entrega ou no próximo inventário' : l.marca === 'SEM MARCA DEFINIDA' ? 'entrou sem dizer a marca: acertar na Consulta de Estoque' : l.marca === '(item sem marca)' ? 'item sem marca sem código novo' : 'marca sem código novo: cadastrar no Protheus']));
   const avisos = [['Tipo', 'Armazém', 'Item', 'Aviso']];
   p.avisos.forEach(a => avisos.push([TIPO_AVISO[a.tipo] || a.tipo, a.armazem, a.item, a.msg]));
+  const recontar = [['Armazém', 'Item', 'Código', 'Por quê', 'Sistema', 'Contado']];
+  (p.recontar || []).forEach(r => recontar.push([r.armazem, r.item, r.codigo, r.msg, r.saldo, r.contado ?? '']));
+  const divs = [['Armazém', 'Item', 'Diferença (contado − sistema)', 'Situação']];
+  (p.divergencias_pendentes || []).forEach(d => divs.push([d.nome_armazem, d.nome_item, d.diferenca, d.tratativa_status === 'EM_TRATATIVA' ? 'Em tratativa' : 'Esperando a justificativa']));
   const arms = [['Armazém', 'Situação', 'Observação']];
   p.armazens.forEach(a => arms.push([a.nome, (SIT_ARM[a.situacao] || [a.situacao])[0], a.msg || '']));
   const wb = XLSX.utils.book_new();
@@ -679,12 +792,15 @@ async function baixarExcelVirada() {
   add(carga, 'Carga no Protheus', [22, 14, 40, 24, 9, 11, 18]);
   add(semCodigo, 'Sem código novo', [22, 40, 16, 24, 9, 11, 50]);
   add(avisos, 'Para conferir', [34, 22, 40, 90]);
+  if (recontar.length > 1) add(recontar, 'Recontar', [22, 40, 16, 70, 10, 10]);
+  if (divs.length > 1) add(divs, 'Divergências sem tratar', [22, 40, 14, 24]);
   add(arms, 'Armazéns', [26, 14, 60]);
   XLSX.writeFile(wb, `Virada por marca - ${p.filial} - ${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}${p.pode_virar ? '' : ' (PREVIA COM PENDENCIAS)'}.xlsx`);
 }
 
 // ── Eventos ──
 $('selArmazem').addEventListener('change', mudarArmazem);
+$('btnAgoraTem').addEventListener('click', () => verAgoraTem(false));
 $('codArquivo').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importarCodigos(f); });
 $('busca').addEventListener('input', () => _det && renderResultado());
 $('filtros').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; _filtro = b.dataset.f; renderResultado(); });
