@@ -83,7 +83,7 @@
       else if (l.situacao === 'CADASTRAR') {
         cor = 'VERMELHO'; escolha = 'CADASTRAR - NENHUM DESTES SERVE';
         const semCa = epi && !l.ca && !l.sem_marca, pedir = semCa && !!l.precisa_ca;
-        const [i, e, c, comp] = separar(cod, l.item), fim = l.ca ? `CA${l.ca}` : pedir ? PEDE_CA : l.marca === SEM ? '' : l.marca;
+        const [i, e, c, comp] = separar(cod, l.item), fim = l.ca ? `CA${l.ca}` : pedir ? (l.marca && l.marca !== SEM ? `${l.marca} - ${PEDE_CA}` : PEDE_CA) : l.marca === SEM ? '' : l.marca;   // a marca ajuda a achar o CA; some quando ele é digitado
         const modelo = `${comp} ${fim}`.trim(), nome = [i, e, c, modelo].filter(Boolean).join(' ');
         const conf = pedir ? 'Falta informar o CA' : nome.length > 70 ? 'Nome com mais de 70 letras' : 'Completo';
         falta = conf === 'Completo' ? 'Vai para cadastro. Nada mais a fazer' : `Vai para cadastro. ${conf}`;
@@ -245,7 +245,7 @@
       const r = 6 + i, c = w1.getCell(r, j + 1); c.value = x === '' ? null : x;
       if (chave && j === 10) c.value = { formula: `"CADASTRAR: "&${doCad('E', r)}`, result: x };
       if (chave && j === 1 && cor === 'VERMELHO') c.value = { formula: `"Vai para cadastro. "&IF(${doCad('L', r)}="Completo","Nada mais a fazer",${doCad('L', r)})`, result: x };
-      if (semCa && j === 7) { const d = doCad('D', r); c.value = { formula: `IF(ISNUMBER(VALUE(MID(${d},3,4))),MID(${d},3,20),IF(${d}="${PEDE_CA}","","NAO TEM"))`, result: cad.find(k => k.chave === chave).pedir ? '' : 'NAO TEM' }; }
+      if (semCa && j === 7) { const d = doCad('D', r); c.value = { formula: `IF(ISNUMBER(VALUE(MID(${d},3,4))),MID(${d},3,20),IF(ISNUMBER(SEARCH("${PEDE_CA}",${d})),"","NAO TEM"))`, result: cad.find(k => k.chave === chave).pedir ? '' : 'NAO TEM' }; }
       c.border = borda; c.font = fonte({ size: [1, 3].includes(j) || j === 10 ? 9 : 10, bold: j === 0 || j === 9, ...(j === 10 && cor === 'VERMELHO' ? { color: { argb: 'FF9C0006' } } : {}) });
       c.alignment = { vertical: 'middle', ...([0, 4, 5].includes(j) ? { horizontal: 'center' } : {}) };
       if (j < 2) c.fill = fundo(COR[cor]); if (TEXTO.has(j + 1) && !c.value?.formula) c.numFmt = '@';
@@ -254,7 +254,7 @@
 
     // ── CADASTRO ──
     const w2 = aba('CADASTRO', 'FFC00000', { xSplit: 1, ySplit: 4 });
-    topo(w2, 'Cadastro de produtos novos', 'A DESCRIÇÃO COMPLETA junta sozinha as colunas A a D: mude o nome nelas. Onde aparecer INFORMAR CA, digite o número na coluna CA (se o item não tem CA, escreva a marca na coluna D).', CAB_CAD.length);
+    topo(w2, 'Cadastro de produtos novos', 'A DESCRIÇÃO COMPLETA junta sozinha as colunas A a D: mude o nome nelas. Onde aparecer INFORMAR CA, digite o número na coluna CA: a marca sai do nome e fica só o CA (se o item não tem CA, deixe só a marca na coluna D).', CAB_CAD.length);
     cabecalho(w2, 4, CAB_CAD, (i) => (i < 6 ? AZUL : CINZA)); w2.getRow(4).height = 28;
     w2.getCell(4, 13).value = 'CHAVE'; w2.getColumn(13).width = 8; w2.getColumn(13).hidden = true;
     cad.forEach(({ v, semCa, chave }, i) => { w2.getCell(5 + i, 13).value = chave; v.forEach((x, j) => {
