@@ -19011,6 +19011,28 @@ function estSetaMarcas(s, item) {
   const k = `${s.item_id}|${s.armazem_id}`;
   return `<button type="button" class="est-abrir${_estAbertos.has(k) ? ' aberto' : ''}" data-no-guard="1" onclick="estAbrirMarcas('${escJs(k)}')" title="${_estAbertos.has(k) ? 'Fechar' : 'Abrir'} as marcas" aria-expanded="${_estAbertos.has(k)}"><svg class=ic aria-hidden=true><use href=#i-chevron-right></use></svg></button>`;
 }
+// Código da linha do item (21/12/2026): na filial virada o código do Protheus é o da marca. Uma marca: o código
+// dela; várias: "N códigos" (aparecem ao abrir); o genérico antigo fica pequeno embaixo, só como referência.
+function estCodigosNovos(s) {
+  const d = estMarcasDaLinha(s);
+  if (!d) return [];
+  const usar = d.lista.some(x => x.saldo !== 0) ? d.lista.filter(x => x.saldo !== 0) : d.lista.filter(x => x.m.ativo !== false);
+  return [...new Set(usar.map(x => String(x.m.codigo_protheus || '').trim()).filter(Boolean))];
+}
+function estCodigoDaLinha(s, item) {
+  const antigo = escHtml(s.codigo_item || '—');
+  if (!_estMarcas || item?.sem_marca) return antigo;
+  const d = estMarcasDaLinha(s);
+  if (!d) return antigo;
+  const usar = d.lista.some(x => x.saldo !== 0) ? d.lista.filter(x => x.saldo !== 0) : d.lista.filter(x => x.m.ativo !== false);
+  const cods = estCodigosNovos(s);
+  const semCod = usar.filter(x => !String(x.m.codigo_protheus || '').trim()).length;
+  const k = `${s.item_id}|${s.armazem_id}`;
+  const principal = cods.length === 1 && !semCod ? escHtml(cods[0])
+    : cods.length ? `<span class="est-qtd-marcas" style="margin:0;font-family:inherit" onclick="estAbrirMarcas('${escJs(k)}')" title="Um código por marca: abra para ver">${cods.length} ${cods.length === 1 ? 'código' : 'códigos'}</span>${semCod ? `<div style="font-size:9px;color:#b45309;font-family:inherit">${semCod} sem código novo</div>` : ''}`
+    : `<span class="est-marca-tag aviso" style="margin:0;cursor:default">sem código novo</span>`;
+  return `${principal}<div style="font-size:9px;color:var(--text-3)" title="Código genérico antigo (não usar no Protheus)">antigo ${antigo}</div>`;
+}
 function estAbrirMarcas(k) { if (_estAbertos.has(k)) _estAbertos.delete(k); else _estAbertos.add(k); renderEstoque(true); }
 function estMostrarZeradas(k) { if (_estComZero.has(k)) _estComZero.delete(k); else _estComZero.add(k); renderEstoque(true); }
 // Linhas das marcas embaixo do item. Valor: o último preço pago da marca (recebimento de SC); sem ele, o do item.
@@ -19377,6 +19399,12 @@ function exportarEstoqueExcel() {
       Number(s.saldo) || 0, Number(s.estoque_min || 0) || '', Number(s.estoque_max || 0) || '', valorUn(s), (Number(s.saldo) || 0) * valorUn(s),
     ]);
     const total = linhas.reduce((t, l) => t + l[9], 0);
+    // Filial por marca (21/12/2026): o código novo de cada marca ao lado do genérico antigo
+    if (_estMarcas) {
+      const novos = lista.filter(s => s.armazem_id === armId).sort(porNome).map(s => estCodigosNovos(s).join(', '));
+      linhas.forEach((l, i) => l.splice(2, 0, novos[i]));
+      return [['Status', 'Código antigo', 'Código novo (marca)', ...cabArm.slice(2)], ...linhas, [], ['', '', '', 'TOTAL', '', '', '', '', '', '', total]];
+    }
     return [cabArm, ...linhas, [], ['', '', 'TOTAL', '', '', '', '', '', '', total]];
   };
 
@@ -19438,7 +19466,7 @@ function exportarEstoqueExcel() {
       const n = todos[0].length;
       aba('Todos os armazéns', todos, [12, 40, 18, 6, ...armazens.map(a => Math.min(Math.max(String(a[1]).length, 10), 24)), 11, 13, 15], [n - 2, n - 1]);
     }
-    armazens.forEach(([id, nome]) => aba(nome, abaArmazem(id), [9, 12, 40, 18, 6, 9, 9, 13, 15], [7, 8]));
+    armazens.forEach(([id, nome]) => aba(nome, abaArmazem(id), _estMarcas ? [9, 14, 22, 40, 18, 6, 9, 9, 9, 13, 15] : [9, 12, 40, 18, 6, 9, 9, 9, 13, 15], _estMarcas ? [9, 10] : [8, 9]));
     const wsF = XLSX.utils.aoa_to_sheet(filtros);
     wsF['!cols'] = [{ wch: 20 }, { wch: 44 }];
     XLSX.utils.book_append_sheet(wb, wsF, nomeAba('Filtros'));
@@ -19466,7 +19494,8 @@ function renderEstoque(manterPagina) {
   const doArmazem = _estArmazem ? _estoqueData.filter(s => s.armazem_id === _estArmazem) : _estoqueData;
   const categoria = preencherFiltroCategoria('estFiltroCategoria', doArmazem.map(catDe));
   let lista = categoria ? doArmazem.filter(s => catDe(s) === categoria) : doArmazem;
-  if (busca)       lista = lista.filter(s => (s.nome_item||'').toLowerCase().includes(busca) || (s.codigo_item||'').toLowerCase().includes(busca));
+  if (busca)       lista = lista.filter(s => (s.nome_item||'').toLowerCase().includes(busca) || (s.codigo_item||'').toLowerCase().includes(busca)
+    || estCodigosNovos(s).some(c => c.toLowerCase().includes(busca)));
 
   const getStatus = estStatusDe;
 
@@ -19537,7 +19566,7 @@ function renderEstoque(manterPagina) {
     return `<tr>
       <td>${statusTag}</td>
       <td class="td-main" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${estSetaMarcas(s, item)}${escHtml(s.nome_item||'—')}${scTag}${estTagMarcas(s, item)}</td>
-      <td class="td-mono" style="font-size:11px">${s.codigo_item||'—'}</td>
+      <td class="td-mono" style="font-size:11px">${estCodigoDaLinha(s, item)}</td>
       <td class="td-armazem-col" style="display:none;font-size:10.5px;color:var(--text-2);line-height:1.3;white-space:normal;word-break:break-word">${escHtml(s.nome_armazem||'—')}</td>
       <td style="text-align:center;font-weight:600;color:${status==='critico'?'#ef4444':status==='baixo'?'#f59e0b':status==='acima'?'#a78bfa':'var(--text-1)'}">${s.saldo} ${item?.un_med||'UN'}</td>
       <td style="text-align:center;color:var(--text-3);font-size:11px">${min||'—'}</td>
