@@ -117,6 +117,7 @@ tr.item-h b{font-size:13px}
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 </svg>
 
@@ -144,6 +145,12 @@ tr.item-h b{font-size:13px}
   <section class="card" id="cardVirada" hidden>
     <h2><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> Virada da filial (todos os armazéns juntos)</h2>
     <div id="viradaEstado"><p class="muted">Carregando...</p></div>
+  </section>
+
+  <section class="card" id="cardJuntar" hidden>
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-merge"/></svg> Juntar itens repetidos por marca</h2>
+    <p class="muted">Para o mesmo produto cadastrado duas vezes só porque a marca muda (ex.: CINTO PARAQUEDISTA SERVEC e CINTO PARAQUEDISTA ULTRA SAFE). No estoque por marca ele é um item só, com duas marcas. Registrar o par não muda nada na contagem: conte normalmente, tudo num código ou cada um no seu. Depois de finalizar, "Juntar agora" soma os dois e só então compara o contado com o sistema.</p>
+    <div id="juntarLista" style="display:flex;flex-direction:column;gap:12px"></div>
   </section>
 
   <section class="card">
@@ -197,7 +204,7 @@ async function iniciar() {
   if (!TOKEN) { $('semLogin').hidden = false; document.querySelectorAll('.card').forEach(c => c.hidden = true); return; }
   try { const u = JSON.parse(localStorage.getItem('gca_usuario') || '{}'); $('quem').textContent = u.nome || u.username || ''; } catch {}
   await carregarPainel();
-  carregarVirada();
+  carregarVirada(); carregarJuntar();
   const salvo = sessionStorage.getItem('cm_armazem');
   if (salvo && _painel.armazens.some(a => a.id === salvo)) $('selArmazem').value = salvo;
   mudarArmazem();
@@ -353,7 +360,7 @@ function renderResultado() {
     const itemPassa = (NIVEL_ITEM.includes(_filtro) && casaFiltro(i, null) && (casaBusca(i, null) || ls.length));
     if (!ls.length && !itemPassa) continue;
     const dif = i.diferenca;
-    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca && !i.sem_marca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}${i.sem_marca ? `<span class="tag-sm" title="Marcado por ${esc(i.sem_marca_por || '')}${i.sem_marca_em ? ` em ${dataHora(i.sem_marca_em)}` : ''}: conta só a quantidade e, na virada, segue sem marca">não tem marca</span>` : ''}</div></td>
+    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca && !i.sem_marca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}${avisoPar(i.item_id)}${i.sem_marca ? `<span class="tag-sm" title="Marcado por ${esc(i.sem_marca_por || '')}${i.sem_marca_em ? ` em ${dataHora(i.sem_marca_em)}` : ''}: conta só a quantidade e, na virada, segue sem marca">não tem marca</span>` : ''}</div></td>
       <td class="num">${fmt(i.saldo_gca)}</td><td class="num">${i.total_contado == null ? '<span class="muted">não contado</span>' : fmt(i.total_contado)}</td>
       <td class="num ${dif > 0 ? 'dif-pos' : dif < 0 ? 'dif-neg' : ''}">${dif == null ? '' : (dif > 0 ? '+' : '') + fmt(dif)}</td>
       <td class="num">${i.mexeu_depois ? (i.mexeu_depois > 0 ? '+' : '') + fmt(i.mexeu_depois) : ''}</td><td colspan="2"></td>
@@ -783,7 +790,7 @@ function janelaConfirmar({ titulo, corpo, palavra, botao, perigo, acao }) {
     <div class="campo"><label for="jConf">Digite ${palavra} para confirmar</label><input class="txt" id="jConf" autocomplete="off" style="text-transform:uppercase"></div>
     <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn ${perigo ? 'perigo' : 'pri'}" id="jOk" disabled>${esc(botao)}</button></div>`;
   $('janela').hidden = false;
-  $('jConf').focus();
+  $('jConf').focus({ preventScroll: true }); $('janelaConteudo').scrollTop = 0;
   $('jConf').oninput = () => { $('jOk').disabled = $('jConf').value.trim().toUpperCase() !== palavra; };
   $('jFechar').onclick = () => { $('janela').hidden = true; };
   $('jOk').onclick = async () => {
@@ -866,6 +873,132 @@ $('selArmazem').addEventListener('change', mudarArmazem);
 $('btnAgoraTem').addEventListener('click', () => verAgoraTem(false));
 $('codArquivo').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importarCodigos(f); });
 $('busca').addEventListener('input', () => _det && renderResultado());
+// ── Juntar itens repetidos por marca (19/12/2026, caso de Maricá) ──
+// O par é só um registro até "Juntar agora"; a divergência dos dois itens espera a junção e a virada também.
+let _juntar = null, _itensCad = null;
+async function carregarJuntar() {
+  const r = await api('/estoque-marca/juntar');
+  _juntar = r.ok && r.disponivel ? r : null;
+  const tem = _juntar && (_juntar.data.length || (_painel?.pode_administrar && !_juntar.virou));
+  $('cardJuntar').hidden = !tem;
+  if (tem) renderJuntar();
+  if (_det) renderResultado();
+}
+function avisoPar(itemId) {
+  const j = (_juntar?.data || []).find(x => x.status === 'PLANEJADA' && (x.item_fica === itemId || x.item_sai === itemId));
+  return j ? `<span class="tag-se" title="Registrado em Juntar itens repetidos por marca: a diferença só conta depois de juntar">vai ser juntado: ${esc(j.nome_novo)}</span>` : '';
+}
+const ROT_PAR = { PLANEJADA: ['Aguardando', 'DUVIDA'], FEITA: ['Juntado', 'TEM_CODIGO'], DESFEITA: ['Desfeito', ''] };
+function renderJuntar() {
+  const d = _juntar.data, adm = _painel?.pode_administrar && !_juntar.virou;
+  const esperando = d.filter(j => j.status === 'PLANEJADA').length;
+  $('juntarLista').innerHTML = `
+    ${d.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Itens de hoje</th><th>Vira</th><th>Situação</th><th></th></tr></thead><tbody>${d.map(j => `<tr>
+      <td>${esc(j.nome_fica)} <span class="muted">(fica este código)</span><br>${esc(j.nome_sai)}</td>
+      <td><b>${esc(j.nome_novo)}</b><div class="desc-p">${[j.durabilidade != null ? `durabilidade ${fmt(j.durabilidade)} dias` : '', j.estoque_min != null ? `estoque mínimo ${fmt(j.estoque_min)}` : '', ...(j.marcas_corrigir || []).map(m => `${m.de} vira ${m.para}`)].filter(Boolean).map(esc).join(' · ')}</div></td>
+      <td><span class="sit ${ROT_PAR[j.status]?.[1] || ''}">${esc(ROT_PAR[j.status]?.[0] || j.status)}</span><div class="desc-p">${j.status === 'FEITA' ? `${dataHora(j.feito_em)} por ${esc(j.feito_por || '')}` : j.status === 'DESFEITA' ? `${dataHora(j.encerrado_em)} por ${esc(j.encerrado_por || '')}` : esc(j.criado_por || '')}</div></td>
+      <td>${adm && j.status === 'PLANEJADA' ? `<button class="btn peq" data-jcancelar="${esc(j.id)}">${ic('i-trash')} Tirar o par</button>` : ''}${adm && j.status === 'FEITA' ? `<button class="btn peq perigo" data-jdesfazer="${esc(j.id)}">${ic('i-undo')} Desfazer</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${esperando && _juntar.abertas.length ? `<div class="aviso info">${ic('i-alert')}<span>A junção espera a contagem de ${esc(_juntar.abertas.join(', '))} ser finalizada. Até lá, nada muda.</span></div>` : ''}
+    ${adm ? `<div class="linha"><button class="btn" id="btnNovoPar">${ic('i-plus')} Registrar par</button>${esperando ? `<button class="btn pri" id="btnVerJuntar">${ic('i-list')} Conferir e juntar</button>` : ''}</div>` : ''}`;
+  $('btnNovoPar')?.addEventListener('click', abrirNovoPar);
+  $('btnVerJuntar')?.addEventListener('click', abrirPreviaJuntar);
+}
+$('juntarLista').addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-jcancelar]'), f = e.target.closest('[data-jdesfazer]');
+  if (!c && !f) return;
+  if (c && !confirm('Tirar este par da lista? Os dois itens continuam separados.')) return;
+  if (f && !confirm('Desfazer esta junção? Os dois itens voltam como eram antes, com os saldos e a contagem de cada um. Só funciona se nada entrou nem saiu depois.')) return;
+  (c || f).disabled = true;
+  const r = await api(`/estoque-marca/juntar/${encodeURIComponent(c ? c.dataset.jcancelar : f.dataset.jdesfazer)}/${c ? 'cancelar' : 'desfazer'}`, { method: 'POST' });
+  toast(r.ok ? (c ? 'Par retirado.' : 'Junção desfeita: os dois itens voltaram.') : (r.erro || 'Não foi possível.'));
+  await depoisDeJuntar();
+});
+async function depoisDeJuntar() {
+  _previa = null; _itensCad = null;
+  await carregarPainel(); await carregarJuntar(); await carregarVirada(); await mudarArmazem();
+}
+// Nome sem a marca: o começo que os dois nomes têm em comum
+function nomeComum(a, b) {
+  const x = a.split(/\s+/), y = b.split(/\s+/), r = [];
+  for (let i = 0; i < Math.min(x.length, y.length) && x[i] === y[i]; i++) r.push(x[i]);
+  return r.join(' ').replace(/[-/\s]+$/, '');
+}
+async function abrirNovoPar() {
+  if (!_itensCad) { const r = await api('/itens'); if (!r.ok) { toast(r.erro || 'Não foi possível carregar os itens.'); return; } _itensCad = r.data; }
+  const esc2 = { fica: null, sai: null };
+  const campoItem = (k, rot, dica) => `<div class="campo"><label for="jp_${k}">${rot}</label><input class="txt" id="jp_${k}" placeholder="Nome ou código" autocomplete="off"><div class="muted">${dica}</div><div class="opcoes" id="jp_${k}_op"></div></div>`;
+  $('janelaConteudo').innerHTML = `<h2 style="margin:0;font-size:17px">Registrar par para juntar</h2>
+    ${campoItem('fica', 'Item que fica', 'O código de hoje dele continua no item depois da junção.')}
+    ${campoItem('sai', 'Item que sai', 'O saldo, a ficha dos colaboradores e o histórico dele passam para o item que fica.')}
+    <div class="campo"><label for="jp_nome">Nome do item depois de juntar (sem a marca)</label><input class="txt" id="jp_nome" style="text-transform:uppercase" autocomplete="off"></div>
+    <div class="linha"><div class="campo" style="flex:1"><label for="jp_dur">Durabilidade (dias)</label><input class="txt" id="jp_dur" inputmode="numeric"></div>
+      <div class="campo" style="flex:1"><label for="jp_min">Estoque mínimo</label><input class="txt" id="jp_min" inputmode="decimal"></div></div>
+    <div class="campo"><label for="jp_de">Corrigir marca escrita errado na contagem (opcional)</label><div class="linha"><input class="txt" id="jp_de" placeholder="Como foi contado (ex.: SERVEQ)" style="flex:1;min-width:0;text-transform:uppercase"><span class="muted">vira</span><input class="txt" id="jp_para" aria-label="Marca certa" placeholder="Marca certa (ex.: SERVEC)" style="flex:1;min-width:0;text-transform:uppercase"></div></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn pri" id="jOk" disabled>Registrar</button></div>`;
+  $('janela').hidden = false;
+  const sugerir = () => {
+    $('jOk').disabled = !(esc2.fica && esc2.sai);
+    if (!esc2.fica || !esc2.sai) return;
+    $('jp_nome').value = nomeComum(esc2.fica.descricao, esc2.sai.descricao);
+    $('jp_dur').value = Math.min(...[esc2.fica, esc2.sai].map(i => Number(i.durabilidade_med) || 0)) || '';
+    $('jp_min').value = Math.max(...[esc2.fica, esc2.sai].map(i => Number(i.estoque_min) || 0));
+  };
+  for (const k of ['fica', 'sai']) {
+    $('jp_' + k).addEventListener('input', () => {
+      esc2[k] = null; sugerir();
+      const q = $('jp_' + k).value.trim().toUpperCase();
+      const l = q.length < 2 ? [] : _itensCad.filter(i => `${i.descricao} ${i.codigo || ''}`.toUpperCase().includes(q)).slice(0, 8);
+      $(`jp_${k}_op`).innerHTML = l.map(i => `<button type="button" data-id="${esc(i.id)}"><span class="cod">${esc(i.codigo || '—')}</span><span>${esc(i.descricao)}</span></button>`).join('') || (q.length < 2 ? '' : '<p class="muted">Nada encontrado.</p>');
+    });
+    $(`jp_${k}_op`).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      esc2[k] = _itensCad.find(i => i.id === b.dataset.id);
+      $('jp_' + k).value = `${esc2[k].descricao} (${esc2[k].codigo || 'sem código'})`; $(`jp_${k}_op`).innerHTML = ''; sugerir();
+    });
+  }
+  $('jp_fica').focus();
+  $('jFechar').onclick = () => { $('janela').hidden = true; };
+  $('jOk').onclick = async () => {
+    $('jOk').disabled = true;
+    const de = $('jp_de').value.trim(), para = $('jp_para').value.trim();
+    if (!!de !== !!para) { toast('Para corrigir a marca, preencha os dois campos.'); $('jOk').disabled = false; return; }
+    const r = await api('/estoque-marca/juntar', { method: 'POST', body: JSON.stringify({ item_fica: esc2.fica.id, item_sai: esc2.sai.id, nome_novo: $('jp_nome').value, durabilidade: $('jp_dur').value, estoque_min: $('jp_min').value, marcas_corrigir: de ? [{ de, para }] : [] }) });
+    if (!r.ok) { toast(r.erro || 'Não foi possível registrar.'); $('jOk').disabled = false; return; }
+    $('janela').hidden = true; toast('Par registrado. Nada muda até "Juntar agora".');
+    _previa = null; await carregarJuntar(); carregarVirada();
+  };
+}
+async function abrirPreviaJuntar() {
+  const b = $('btnVerJuntar'); b.disabled = true;
+  const r = await api('/estoque-marca/juntar/previa');
+  b.disabled = false;
+  if (!r.ok) { toast(r.erro || 'Não foi possível montar a conferência.'); return; }
+  const cel = (v) => v == null ? '<span class="muted">—</span>' : fmt(v);
+  const corpo = r.pares.map(p => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+      <div><b>${esc(p.nome_novo)}</b> <span class="cod">${esc(p.codigo)}</span><div class="desc-p">durabilidade ${fmt(p.durabilidade)} dias · estoque mínimo ${fmt(p.estoque_min)}${p.marcas_corrigir.map(m => ` · ${esc(m.de)} vira ${esc(m.para)}`).join('')}</div></div>
+      ${p.armazens.map(a => `<div style="overflow-x:auto"><table><thead><tr><th>${esc(a.armazem)}</th><th class="num">Saldo hoje</th><th class="num" title="O saldo do sistema no instante em que o item foi contado">Sistema na contagem</th><th class="num">Contado</th></tr></thead><tbody>
+        ${a.partes.map(x => `<tr><td>${esc(x.nome)}</td><td class="num">${fmt(x.saldo)}</td><td class="num">${cel(x.sistema)}</td><td class="num">${cel(x.contado)}</td></tr>`).join('')}
+        <tr class="item-h"><td><b>Juntos</b>${a.marcas.length ? `<div class="desc-p">${a.marcas.map(m => `${esc(m.marca)}${m.ca ? ` CA ${esc(m.ca)}` : ''}: ${fmt(m.quantidade)}`).join(' · ')}</div>` : ''}</td><td class="num"><b>${fmt(a.saldo_junto)}</b></td><td class="num"><b>${cel(a.sistema)}</b></td><td class="num"><b>${cel(a.contado)}</b></td></tr></tbody></table></div>
+        ${!a.contada ? '<div class="muted">Armazém sem contagem finalizada: só o saldo é somado.</div>' : a.recontar ? `<div class="aviso warn">${ic('i-alert')}<span>Um dos itens não foi contado e os números não fecham: vai para a lista "Recontar" da virada.</span></div>`
+          : a.diferenca == null ? '' : a.diferenca === 0 ? `<div class="aviso ok">${ic('i-check')}<span>Bateu: sem divergência.</span></div>` : `<div class="aviso bad">${ic('i-alert')}<span>Diferença de ${sinalNum(a.diferenca)}: vira divergência para tratar no Inventário.</span></div>`}`).join('')}
+    </div>`).join('');
+  const bloqueio = r.impedimentos.length ? `<div class="aviso bad">${ic('i-alert')}<span><b>Ainda não dá para juntar:</b><br>${r.impedimentos.map(esc).join('<br>')}</span></div>` : '';
+  if (bloqueio) {
+    $('janelaConteudo').innerHTML = `<h2 style="margin:0;font-size:17px">Juntar itens repetidos</h2>${bloqueio}${corpo}<div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Fechar</button></div>`;
+    $('janela').hidden = false; $('jFechar').onclick = () => { $('janela').hidden = true; };
+    return;
+  }
+  janelaConfirmar({ titulo: 'Juntar itens repetidos', palavra: 'JUNTAR', botao: 'Juntar agora',
+    corpo: `${corpo}<p class="muted">Faça depois do expediente. Os saldos são somados, a ficha dos colaboradores e o histórico passam para o item que fica, e o outro sai do cadastro. Dá para desfazer enquanto nada entrar nem sair destes itens.</p>`,
+    acao: async () => {
+      const x = await api('/estoque-marca/juntar/executar', { method: 'POST', body: JSON.stringify({ confirmacao: 'JUNTAR' }) });
+      if (!x.ok && !x.feitos?.length) { toast(x.erro || 'Não foi possível juntar.'); return false; }
+      $('janela').hidden = true; await depoisDeJuntar();
+      toast(x.ok ? `Pronto: ${fmt(x.feitos.length)} item(ns) juntado(s).` : `${fmt(x.feitos.length)} juntado(s). Faltou: ${x.erro}`);
+      return true;
+    } });
+}
+
 $('filtros').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; _filtro = b.dataset.f; renderResultado(); });
 $('btnExcel').addEventListener('click', () => baixarExcel().catch(e => toast(e.message)));
 $('btnPadrao').addEventListener('click', () => baixarPadrao().catch(e => toast(e.message)));
