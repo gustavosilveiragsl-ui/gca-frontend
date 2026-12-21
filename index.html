@@ -19019,6 +19019,7 @@ function estCodigosNovos(s) {
   const usar = d.lista.some(x => x.saldo !== 0) ? d.lista.filter(x => x.saldo !== 0) : d.lista.filter(x => x.m.ativo !== false);
   return [...new Set(usar.map(x => String(x.m.codigo_protheus || '').trim()).filter(Boolean))];
 }
+const EST_ANTIGO_ATE = new Date('2027-02-01T00:00:00-03:00');
 function estCodigoDaLinha(s, item) {
   const antigo = escHtml(s.codigo_item || '—');
   if (!_estMarcas || item?.sem_marca) return antigo;
@@ -19031,7 +19032,9 @@ function estCodigoDaLinha(s, item) {
   const principal = cods.length === 1 && !semCod ? escHtml(cods[0])
     : cods.length ? `<span class="est-qtd-marcas" style="margin:0;font-family:inherit" onclick="estAbrirMarcas('${escJs(k)}')" title="Um código por marca: abra para ver">${cods.length} ${cods.length === 1 ? 'código' : 'códigos'}</span>${semCod ? `<div style="font-size:9px;color:#b45309;font-family:inherit">${semCod} sem código novo</div>` : ''}`
     : `<span class="est-marca-tag aviso" style="margin:0;cursor:default">sem código novo</span>`;
-  return `${principal}<div style="font-size:9px;color:var(--text-3)" title="Código genérico antigo (não usar no Protheus)">antigo ${antigo}</div>`;
+  // O "antigo" embaixo é só para a transição: some sozinho em 01/02/2027 (decisão do usuário, 21/12/2026)
+  if (new Date() >= EST_ANTIGO_ATE) return principal;
+  return `${principal}<div style="font-size:9px;color:var(--text-3)" title="Código genérico antigo (não usar no Protheus). Deixa de aparecer em 01/02/2027.">antigo ${antigo}</div>`;
 }
 function estAbrirMarcas(k) { if (_estAbertos.has(k)) _estAbertos.delete(k); else _estAbertos.add(k); renderEstoque(true); }
 function estMostrarZeradas(k) { if (_estComZero.has(k)) _estComZero.delete(k); else _estComZero.add(k); renderEstoque(true); }
