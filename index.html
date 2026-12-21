@@ -2080,11 +2080,14 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
           <div class="card">
             <div class="card-header">
               <div><div class="card-title">Itens</div><div class="card-sub" id="subItens">carregando...</div></div>
-              <input class="search-box" type="text" placeholder="Buscar item..." oninput="filtrarItens(this.value)">
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="btn btn-ghost cad-col-marcas" style="display:none" onclick="cadMarcasTodas()" title="Todas as marcas da filial"><svg class=ic aria-hidden=true><use href=#i-tag></use></svg> Marcas da filial</button>
+                <input class="search-box" type="text" placeholder="Buscar item..." oninput="filtrarItens(this.value)">
+              </div>
             </div>
             <table>
-              <thead><tr><th>Descrição</th><th>Código</th><th>Categoria</th><th>Un.</th><th></th></tr></thead>
-              <tbody id="itensBody"><tr class="loading-row"><td colspan="5"><div class="spinner"></div></td></tr></tbody>
+              <thead><tr><th>Descrição</th><th>Código</th><th>Categoria</th><th>Un.</th><th class="cad-col-marcas" style="display:none">Marcas</th><th></th></tr></thead>
+              <tbody id="itensBody"><tr class="loading-row"><td colspan="6"><div class="spinner"></div></td></tr></tbody>
             </table>
           </div>
         </div>
@@ -12871,12 +12874,14 @@ function editarColab(id) {
 
 function renderItens(lista) {
   const tbody = document.getElementById('itensBody');
-  if (!lista.length) { tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="es-icon"><svg class=ic aria-hidden=true><use href=#i-package></use></svg></div><div class="es-title">Nenhum encontrado</div></div></td></tr>`; return; }
+  document.querySelectorAll('.cad-col-marcas').forEach(el => { el.style.display = _cadMarcas ? '' : 'none'; });
+  if (!lista.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="es-icon"><svg class=ic aria-hidden=true><use href=#i-package></use></svg></div><div class="es-title">Nenhum encontrado</div></div></td></tr>`; return; }
   tbody.innerHTML = lista.slice(0,200).map(i=>`<tr>
     <td class="td-main">${escHtml(i.descricao||'—')}${i.requer_ensaio?'<span style="color:#6366f1;font-size:10px;font-weight:700;margin-left:6px"><svg class=ic aria-hidden=true><use href=#i-zap></use></svg> NR10</span>':''}</td>
     <td class="td-mono">${i.codigo||'—'}</td>
     <td style="font-size:11px;color:var(--text-3)">${i.categoria||'—'}</td>
     <td style="font-size:11px">${i.un_med||'—'}</td>
+    ${_cadMarcas ? `<td>${cadMarcasCelula(i)}</td>` : ''}
     <td style="display:flex;gap:4px">
       <button class="row-action" onclick="abrirModalItem('${i.id}')">Ver</button>
       <button class="row-action" onclick="editarItem('${i.id}')">Editar</button>
@@ -13256,13 +13261,198 @@ function filtrarColaboradores(q) { renderColaboradores(_colaboradores.filter(c=>
 let _itens=[];
 async function carregarItens() {
   const tbody = document.getElementById('itensBody');
-  if (tbody) tbody.innerHTML = '<tr class="loading-row"><td colspan="5"><div class="spinner"></div></td></tr>';
-  const data = await api('/itens?por_pagina=500');
+  if (tbody) tbody.innerHTML = '<tr class="loading-row"><td colspan="6"><div class="spinner"></div></td></tr>';
+  const [data, dm] = await Promise.all([api('/itens?por_pagina=500'), api('/estoque-marca/saldos').catch(() => null)]);
   if (!data) return;
   _itens = data.data||data.itens||[];
+  _cadMarcas = dm?.ok && dm.por_marca ? dm : null;
   const sub = document.getElementById('subItens');
   if (sub) sub.textContent = `${_itens.length} itens cadastrados`;
   renderItens(_itens);
+}
+// ── Marcas no Cadastro de Itens (21/12/2026) ──
+// Na filial que já trabalha por marca: coluna "Marcas" na lista, janela com as marcas de cada item (adicionar,
+// corrigir nome/CA, código, excluir com saldo zero, voltar a valer) e a lista de todas as marcas da filial.
+let _cadMarcas = null;   // { marcas, saldos } de /estoque-marca/saldos
+const cadPodeEditarMarca = () => temPermissao('cadastrar_itens') || temPermissao('inventario_avulso') || temPermissao('inventario_gerar_link');
+const cadPodeAdicionarMarca = () => temPermissao('cadastrar_itens') || podeCadastrarMarca();
+const cadPodeCodigoMarca = () => temPermissao('cadastrar_itens') || temPermissao('protheus') || temPermissao('inventario_avulso') || temPermissao('inventario_gerar_link');
+function cadSaldoMarca(id) { return (_cadMarcas?.saldos || []).filter(x => x.marca_id === id).reduce((t, x) => t + Number(x.saldo || 0), 0); }
+function cadMarcasDoItem(itemId) { return (_cadMarcas?.marcas || []).filter(m => m.item_id === itemId); }
+function cadMarcasCelula(i) {
+  if (i.sem_marca) return `<span style="font-size:11px;color:var(--text-3)" title="Item marcado como 'não tem marca' (boné, uniforme sob medida...)">não tem marca</span>`;
+  const ativas = cadMarcasDoItem(i.id).filter(m => m.ativo !== false);
+  const semCod = ativas.filter(m => !String(m.codigo_protheus || '').trim()).length;
+  const txt = ativas.length ? `${ativas.length} ${ativas.length === 1 ? 'marca' : 'marcas'}` : 'genérico';
+  return `<button type="button" class="row-action" style="font-size:11px" onclick="cadMarcasAbrir('${escJs(i.id)}')" title="Ver e cuidar das marcas deste item"><svg class=ic aria-hidden=true><use href=#i-tag></use></svg> ${txt}</button>${semCod ? `<div style="font-size:9.5px;color:#b45309;margin-top:2px">${semCod} sem código novo</div>` : ''}`;
+}
+async function cadMarcasRecarregar() {
+  const d = await api('/estoque-marca/saldos');
+  _cadMarcas = d?.ok && d.por_marca ? d : null;
+  const q = document.querySelector('#view-itens .search-box')?.value || '';
+  if (document.getElementById('view-itens')?.classList.contains('active')) filtrarItens(q);
+}
+const cadBrl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+async function cadMarcasAbrir(itemId) {
+  await cadMarcasRecarregar();
+  if (!_cadMarcas) { toast('Esta filial ainda não trabalha por marca', 'info'); return; }
+  const item = (_itens || []).find(i => i.id === itemId) || {};
+  const todas = cadMarcasDoItem(itemId).sort((a, b) => (a.ativo === false) - (b.ativo === false) || String(a.marca).localeCompare(String(b.marca), 'pt-BR'));
+  const semDef = (_cadMarcas.saldos || []).filter(x => x.item_id === itemId && !x.marca_id).reduce((t, x) => t + Number(x.saldo || 0), 0);
+  const un = item.un_med || 'UN';
+  const podeEd = cadPodeEditarMarca(), podeCod = cadPodeCodigoMarca(), podeExc = temPermissao('excluir_marca'), podeAdd = cadPodeAdicionarMarca();
+  const btn = (acao, id, icone, txt, extra = '') => `<button class="btn btn-ghost" style="font-size:10.5px;padding:3px 8px${extra}" data-acao="${acao}" data-id="${escHtml(id)}"><svg class=ic aria-hidden=true><use href=#i-${icone}></use></svg> ${txt}</button>`;
+  const linha = (m) => {
+    const saldo = cadSaldoMarca(m.id);
+    const excl = m.ativo === false;
+    const cod = m.codigo_protheus ? `<span class="td-mono">${escHtml(m.codigo_protheus)}</span>` : `<span class="est-marca-tag aviso" style="margin:0;cursor:default">sem código novo</span>`;
+    const acoes = excl
+      ? (podeAdd ? btn('reativar', m.id, 'undo-2', 'Voltar a valer') : '')
+      : [podeEd ? btn('editar', m.id, 'pencil', 'Corrigir') : '', podeCod ? btn('codigo', m.id, 'hash', m.codigo_protheus ? 'Trocar código' : 'Informar código') : '',
+         podeExc ? (saldo === 0 ? btn('excluir', m.id, 'trash-2', 'Excluir', ';color:var(--red)') : `<span style="font-size:10px;color:var(--text-3)" title="Só dá para excluir com o saldo zerado">com saldo</span>`) : ''].join(' ');
+    return `<tr${excl ? ' style="opacity:.6"' : ''}>
+      <td style="font-weight:600">${escHtml(m.marca)}${excl ? ' <span style="font-weight:400;color:var(--text-3)">(excluída)</span>' : ''}${m.observacao ? `<div style="font-size:9.5px;color:var(--text-3);font-weight:400;max-width:260px;white-space:normal" title="${escHtml(m.observacao)}">${escHtml(String(m.observacao).split(' | ').slice(-1)[0])}</div>` : ''}</td>
+      <td class="td-mono" style="font-size:11px">${m.ca ? escHtml(m.ca) : '<span style="color:var(--text-3)">—</span>'}</td>
+      <td>${cod}</td>
+      <td style="text-align:right" title="${Number(m.valor_un) > 0 ? 'Último preço pago desta marca' : 'Ainda sem preço próprio'}">${Number(m.valor_un) > 0 ? cadBrl(m.valor_un) : '<span style="color:var(--text-3)">—</span>'}</td>
+      <td style="text-align:center;font-weight:600">${fmtQtdMarca(saldo)} ${escHtml(un)}</td>
+      <td style="white-space:nowrap;text-align:right">${acoes}</td></tr>`;
+  };
+  const generico = !item.sem_marca && !todas.length;
+  const html = `
+    <div style="font-size:12px;color:var(--text-2);margin-bottom:10px">${escHtml(item.descricao || '')} · código antigo <span class="td-mono">${escHtml(item.codigo || '—')}</span>.
+      ${item.sem_marca ? 'Item marcado como <b>não tem marca</b>: fica só no código dele. Ao adicionar uma marca, ele passa a ser controlado por marca.'
+        : generico ? 'Item <b>genérico</b>: ainda não tem marca. Pode adicionar marcas (com saldo zero, ou dizendo quantas peças do estoque são de cada uma).'
+        : 'Cada marca (no EPI, cada CA) tem o seu código no Protheus. A soma das marcas é o saldo do item.'}</div>
+    ${todas.length ? `<div style="overflow-x:auto"><table class="table" style="width:100%">
+      <thead><tr><th>Marca</th><th>CA</th><th>Código novo</th><th style="text-align:right">Preço</th><th style="text-align:center">Saldo</th><th></th></tr></thead>
+      <tbody>${todas.map(linha).join('')}
+      ${semDef ? `<tr style="background:var(--yellow-soft)"><td style="font-weight:600">Sem marca definida</td><td></td><td></td><td></td><td style="text-align:center;font-weight:600">${fmtQtdMarca(semDef)} ${escHtml(un)}</td><td style="text-align:right;font-size:10.5px;color:var(--text-2)">acerte na Consulta de Estoque</td></tr>` : ''}
+      </tbody></table></div>` : `<div style="padding:16px;text-align:center;color:var(--text-3);font-size:12px">Nenhuma marca cadastrada.</div>`}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
+      <div style="font-size:11px;color:var(--text-3)">Excluir só com o saldo zerado. A marca excluída some das entradas e volta a valer se for cadastrada de novo.</div>
+      ${podeAdd ? `<button class="btn btn-primary" data-acao="nova" data-id="${escHtml(itemId)}"><svg class=ic aria-hidden=true><use href=#i-plus></use></svg> Adicionar marca</button>` : ''}
+    </div>`;
+  abrirModalGenerico(`Marcas do item`, html, '920px');
+  const corpo = document.querySelector('#modalGenerico .modal-body');
+  corpo.onclick = (e) => {
+    const b = e.target.closest('[data-acao]');
+    if (!b) return;
+    const m = todas.find(x => x.id === b.dataset.id);
+    if (b.dataset.acao === 'nova') return cadMarcaNova(itemId);
+    if (b.dataset.acao === 'editar') return cadMarcaEditar(m, itemId);
+    if (b.dataset.acao === 'codigo') return cadMarcaCodigo(m, itemId);
+    if (b.dataset.acao === 'excluir') return cadMarcaExcluir(m, itemId);
+    if (b.dataset.acao === 'reativar') return cadMarcaReativar(m, itemId);
+  };
+}
+function cadMarcaNova(itemId) {
+  const key = `cad|${itemId}`;
+  _marcaEnt[key] = { itemId, depois: () => { cadMarcasAbrir(itemId); } };
+  marcaNovaAbrir(key);
+}
+async function cadMarcaReativar(m, itemId) {
+  if (!m) return;
+  const r = await api('/estoque-marca/marcas', { method: 'POST', body: JSON.stringify({ item_id: itemId, marca: m.marca, ca: m.ca || '', confirmar_parecida: true }) });
+  if (r?.codigo === 'INFORMAR_ESTOQUE' || !r?.ok) { if (r?.codigo === 'INFORMAR_ESTOQUE') return cadMarcaNova(itemId); toast(r?.erro || 'Não foi possível', 'error', 8000); return; }
+  toast(`${marcaRotuloCurto(r.marca)} voltou a valer`, 'success');
+  _marcasSaidaEm = 0;
+  cadMarcasAbrir(itemId);
+}
+function cadMarcaEditar(m, itemId) {
+  if (!m) return;
+  document.getElementById('modalCadMarcaEd')?.remove();
+  const ov = document.createElement('div');
+  ov.className = 'modal-overlay'; ov.id = 'modalCadMarcaEd'; ov.style.zIndex = '10000';
+  ov.innerHTML = `<div class="modal-box" style="max-width:460px;width:100%">
+    <div class="modal-header"><div class="modal-title"><svg class=ic aria-hidden=true><use href=#i-pencil></use></svg> Corrigir marca</div><button class="modal-close" data-acao="fechar">×</button></div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
+      <div><label class="form-label">Marca *</label><input id="cmeMarca" class="form-input" maxlength="60" style="text-transform:uppercase" value="${escHtml(m.marca)}"></div>
+      <div><label class="form-label">CA <span style="font-weight:400;color:var(--text-3)">· deixe em branco se o item não tem mais CA</span></label><input id="cmeCa" class="form-input" maxlength="40" inputmode="numeric" value="${escHtml(m.ca || '')}" style="width:180px"></div>
+      ${m.codigo_protheus ? `<div style="font-size:11.5px;color:#b45309">Esta marca já tem o código ${escHtml(m.codigo_protheus)}. No EPI o código do Protheus é por CA: se mudar o CA, confira se o código continua certo.</div>` : ''}
+      <div style="font-size:11px;color:var(--text-3)">Os lançamentos já lançados e a ficha dos colaboradores ficam como estavam. A correção fica anotada na marca (quem e quando).</div>
+      <div id="cmeErro" style="font-size:12px;color:var(--red);min-height:14px"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-ghost" data-acao="fechar">Cancelar</button><button class="btn btn-primary" data-acao="ok"><svg class=ic aria-hidden=true><use href=#i-check></use></svg> Gravar</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-acao]')?.dataset.acao;
+    if (a === 'fechar') return ov.remove();
+    if (a !== 'ok') return;
+    const r = await api(`/estoque-marca/marcas/${encodeURIComponent(m.id)}/editar`, { method: 'POST', body: JSON.stringify({ marca: document.getElementById('cmeMarca').value, ca: document.getElementById('cmeCa').value }) });
+    if (!r?.ok) { document.getElementById('cmeErro').textContent = r?.erro || 'Não foi possível gravar'; return; }
+    ov.remove();
+    toast(`Marca corrigida: ${marcaRotuloCurto(r.marca)}.${r.conferir_codigo ? ' O CA mudou: confira se o código continua certo.' : ''}`, r.conferir_codigo ? 'warn' : 'success', 8000);
+    _marcasSaidaEm = 0;
+    cadMarcasAbrir(itemId);
+  });
+  setTimeout(() => document.getElementById('cmeMarca')?.focus(), 50);
+}
+async function cadMarcaCodigo(m, itemId) {
+  if (!m) return;
+  const codigo = prompt(`Código novo do Protheus de ${marcaRotuloCurto(m)} (precisa estar na planilha de códigos novos):`, m.codigo_protheus || '');
+  if (codigo == null || !codigo.trim() || codigo.trim().toUpperCase() === String(m.codigo_protheus || '').toUpperCase()) return;
+  const r = await api(`/estoque-marca/marcas/${encodeURIComponent(m.id)}/codigo`, { method: 'POST', body: JSON.stringify({ codigo_protheus: codigo }) });
+  if (!r?.ok) { toast(r?.erro || 'Não foi possível gravar o código', 'error', 8000); return; }
+  toast(`Código ${escHtml(r.codigo)} gravado${r.lancamentos ? `; ${r.lancamentos} lançamento(s) pendente(s) passam a levar este código` : ''}`, 'success', 6000);
+  _marcasSaidaEm = 0;
+  cadMarcasAbrir(itemId);
+}
+async function cadMarcaExcluir(m, itemId) {
+  if (!m) return;
+  if (!confirm(`Excluir ${marcaRotuloCurto(m)} deste item?\n\nEla some do estoque e das entradas (o histórico continua). Se chegar de novo, é só cadastrar: ela volta a valer.`)) return;
+  const r = await api(`/estoque-marca/marcas/${encodeURIComponent(m.id)}/excluir`, { method: 'POST', body: '{}' });
+  if (!r?.ok) { toast(r?.erro || 'Não foi possível excluir a marca', 'error', 8000); return; }
+  toast(`${marcaRotuloCurto(m)} excluída`, 'success');
+  _marcasSaidaEm = 0;
+  cadMarcasAbrir(itemId);
+}
+// Todas as marcas da filial: filtro, só sem código, excluídas e Excel
+async function cadMarcasTodas() {
+  await cadMarcasRecarregar();
+  if (!_cadMarcas) { toast('Esta filial ainda não trabalha por marca', 'info'); return; }
+  const itemDe = new Map((_itens || []).map(i => [i.id, i]));
+  const linhas = (_cadMarcas.marcas || []).map(m => ({ m, it: itemDe.get(m.item_id) || {}, saldo: cadSaldoMarca(m.id) }))
+    .sort((a, b) => String(a.it.descricao || '').localeCompare(String(b.it.descricao || ''), 'pt-BR') || String(a.m.marca).localeCompare(String(b.m.marca), 'pt-BR'));
+  window._cadMarcasLista = linhas;
+  const html = `
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <input id="cmtBusca" class="form-input" placeholder="Buscar item, marca, CA ou código..." style="flex:1;min-width:220px">
+      <label style="font-size:12px;display:flex;gap:5px;align-items:center"><input type="checkbox" id="cmtSemCod"> só sem código novo</label>
+      <label style="font-size:12px;display:flex;gap:5px;align-items:center"><input type="checkbox" id="cmtExcl"> mostrar excluídas</label>
+      <button class="btn btn-ghost" onclick="cadMarcasTodasExcel()"><svg class=ic aria-hidden=true><use href=#i-download></use></svg> Excel</button>
+    </div>
+    <div id="cmtResumo" style="font-size:11.5px;color:var(--text-2);margin-bottom:6px"></div>
+    <div style="overflow:auto;max-height:60vh"><table class="table" style="width:100%"><thead><tr><th>Item</th><th>Marca</th><th>CA</th><th>Código novo</th><th style="text-align:right">Preço</th><th style="text-align:center">Saldo</th><th></th></tr></thead><tbody id="cmtBody"></tbody></table></div>`;
+  abrirModalGenerico('Marcas da filial', html, '1100px');
+  const render = () => {
+    const q = (document.getElementById('cmtBusca').value || '').trim().toLowerCase();
+    const sc = document.getElementById('cmtSemCod').checked, ex = document.getElementById('cmtExcl').checked;
+    const lista = cadMarcasFiltradas(q, sc, ex);
+    document.getElementById('cmtResumo').textContent = `${lista.length} marca(s)${lista.length > 300 ? ' (mostrando 300; use a busca)' : ''} · ${lista.filter(x => !String(x.m.codigo_protheus || '').trim()).length} sem código novo`;
+    document.getElementById('cmtBody').innerHTML = lista.slice(0, 300).map(({ m, it, saldo }) => `<tr${m.ativo === false ? ' style="opacity:.6"' : ''}>
+      <td style="white-space:normal">${escHtml(it.descricao || m.item_id)}<div style="font-size:9px;color:var(--text-3);font-family:var(--font-mono)">antigo ${escHtml(it.codigo || '—')}</div></td>
+      <td style="font-weight:600">${escHtml(m.marca)}${m.ativo === false ? ' <span style="font-weight:400;color:var(--text-3)">(excluída)</span>' : ''}</td>
+      <td class="td-mono" style="font-size:11px">${escHtml(m.ca || '—')}</td>
+      <td>${m.codigo_protheus ? `<span class="td-mono">${escHtml(m.codigo_protheus)}</span>` : '<span class="est-marca-tag aviso" style="margin:0;cursor:default">sem código novo</span>'}</td>
+      <td style="text-align:right">${Number(m.valor_un) > 0 ? cadBrl(m.valor_un) : '<span style="color:var(--text-3)">—</span>'}</td>
+      <td style="text-align:center">${fmtQtdMarca(saldo)}</td>
+      <td><button class="row-action" style="font-size:11px" onclick="cadMarcasAbrir('${escJs(m.item_id)}')">Abrir item</button></td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:16px">Nenhuma marca</td></tr>';
+  };
+  ['cmtBusca', 'cmtSemCod', 'cmtExcl'].forEach(id => document.getElementById(id).addEventListener(id === 'cmtBusca' ? 'input' : 'change', render));
+  render();
+}
+function cadMarcasFiltradas(q, soSemCod, comExcl) {
+  return (window._cadMarcasLista || []).filter(({ m, it }) => (comExcl || m.ativo !== false) && (!soSemCod || !String(m.codigo_protheus || '').trim())
+    && (!q || [it.descricao, it.codigo, m.marca, m.ca, m.codigo_protheus].some(v => String(v || '').toLowerCase().includes(q))));
+}
+function cadMarcasTodasExcel() {
+  const q = (document.getElementById('cmtBusca')?.value || '').trim().toLowerCase();
+  const lista = cadMarcasFiltradas(q, document.getElementById('cmtSemCod')?.checked, document.getElementById('cmtExcl')?.checked);
+  gcaExportarExcel('Marcas_da_filial', lista.map(({ m, it, saldo }) => ({ item: it.descricao || '', antigo: it.codigo || '', un: it.un_med || '', marca: m.marca, ca: m.ca || '',
+    codigo: m.codigo_protheus || '', preco: Number(m.valor_un) || '', saldo, situacao: m.ativo === false ? 'Excluída' : 'Ativa', obs: m.observacao || '' })), [
+    { key: 'item', label: 'Item' }, { key: 'antigo', label: 'Código antigo (genérico)' }, { key: 'un', label: 'Un.' }, { key: 'marca', label: 'Marca' }, { key: 'ca', label: 'CA' },
+    { key: 'codigo', label: 'Código novo' }, { key: 'preco', label: 'Último preço pago' }, { key: 'saldo', label: 'Saldo' }, { key: 'situacao', label: 'Situação' }, { key: 'obs', label: 'Correções' }]);
 }
 function filtrarItens(q) { renderItens(_itens.filter(i=>(i.descricao||'').toLowerCase().includes(q.toLowerCase())||(i.codigo||'').toLowerCase().includes(q.toLowerCase()))); }
 function toast(msg, tipo='info', dur=3500) {
@@ -27579,6 +27769,7 @@ async function marcaNovaAbrir(key) {
     if (r?.codigo === 'MARCA_JA_EXISTE' && r.marca?.id && r.marca.ativo !== false) {
       fechar();
       await marcasSaidaCarregar(true);
+      if (st.depois) { st.depois(r); toast(`${marcaRotuloCurto(r.marca)} já estava cadastrada neste item`, 'info'); return; }
       marcaEntUsar(key, r.marca.id);
       toast(`${marcaRotuloCurto(r.marca)} já estava cadastrada: ficou escolhida`, 'info');
       return;
@@ -27586,7 +27777,7 @@ async function marcaNovaAbrir(key) {
     if (!r?.ok) { erroEl.textContent = r?.erro || 'Não foi possível cadastrar a marca'; return; }
     fechar();
     await marcasSaidaCarregar(true);
-    marcaEntUsar(key, r.marca.id);
+    if (st.depois) st.depois(r); else marcaEntUsar(key, r.marca.id);
     const sobra = Number(r.sem_marca_definida) || 0;
     toast(`${marcaRotuloCurto(r.marca)} ${r.reativada ? 'voltou a valer' : 'cadastrada'}${r.passou_a_ter_marca ? '. O item passou a ser controlado por marca' : ''}${sobra > 0 ? `; ${fmtQtdMarca(sobra)} do estoque ficaram "sem marca definida" (acerte na Consulta de Estoque)` : ''}.`, 'success', sobra > 0 ? 9000 : 5000);
   }
@@ -27596,7 +27787,7 @@ async function marcaNovaAbrir(key) {
     if (acao === 'cancelar') return fechar();
     if (acao === 'buscar') return consultar();
     if (acao === 'codigo') { campo('codigo').value = alvo.dataset.cod; campo('codigo').dataset.auto = ''; return; }
-    if (acao === 'usar') { fechar(); marcaEntUsar(key, alvo.dataset.id); return; }
+    if (acao === 'usar') { fechar(); if (st.depois) st.depois({ marca: { id: alvo.dataset.id } }); else marcaEntUsar(key, alvo.dataset.id); return; }
     if (acao === 'ok') cadastrar();
   });
   setTimeout(() => (campo('ca') || campo('marca')).focus(), 50);
