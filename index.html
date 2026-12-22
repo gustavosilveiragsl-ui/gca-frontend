@@ -13406,7 +13406,8 @@ const cadPodeCodigoMarca = () => temPermissao('cadastrar_itens') || temPermissao
 function cadSaldoMarca(id) { return (_cadMarcas?.saldos || []).filter(x => x.marca_id === id).reduce((t, x) => t + Number(x.saldo || 0), 0); }
 function cadMarcasDoItem(itemId) { return (_cadMarcas?.marcas || []).filter(m => m.item_id === itemId); }
 function cadMarcasCelula(i) {
-  if (i.sem_marca) return `<span style="font-size:11px;color:var(--text-3)" title="Item marcado como 'não tem marca' (boné, uniforme sob medida...)">não tem marca</span>`;
+  // Clicável (22/12/2026): o item marcado por engano como "não tem marca" (na contagem) passa a ter marca na janela
+  if (i.sem_marca) return `<button type="button" class="row-action" style="font-size:11px;color:var(--text-3)" onclick="cadMarcasAbrir('${escJs(i.id)}')" title="Item marcado como 'não tem marca' (boné, uniforme sob medida...). Clique para adicionar marca, se ele tiver.">não tem marca</button>`;
   const ativas = cadMarcasDoItem(i.id).filter(m => m.ativo !== false);
   const semCod = ativas.filter(m => !String(m.codigo_protheus || '').trim()).length;
   const txt = ativas.length ? `${ativas.length} ${ativas.length === 1 ? 'marca' : 'marcas'}` : 'genérico';
