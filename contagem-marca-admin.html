@@ -167,7 +167,7 @@ tr.item-h b{font-size:13px}
       <input class="txt" id="busca" placeholder="Buscar item, marca, CA ou código" style="flex:1;min-width:220px">
       <button class="btn" id="btnAceitar" hidden><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Aceitar as sugestões certas</button>
       <button class="btn" id="btnExcel"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Baixar Excel</button>
-      <button class="btn pri" id="btnPadrao" title="A mesma planilha das filiais sem GCA, já preenchida com a contagem de todos os armazéns contados desta filial: inventário e cadastro"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg> Planilha padrão do Protheus</button>
+      <button class="btn pri" id="btnPadrao" title="A mesma planilha das filiais sem GCA, já preenchida com a contagem do armazém selecionado (no Protheus é uma planilha por armazém): inventário e cadastro"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg> Planilha padrão do Protheus</button>
     </div>
     <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir. "Marca sem estoque" lança uma marca que a filial usa mas não tinha na prateleira (quem conta também pode lançar pelo celular): entra com 0, passa pela mesma conferência de código e, na virada, já fica criada para compra. "Não tem marca" é para o item que não tem marca nenhuma (ex.: boné, uniforme feito sob medida): conta só a quantidade, tem um código só e, na virada, segue sem marca. Quem conta também pode marcar pelo celular.</p>
     <div style="overflow-x:auto"><table>
@@ -604,7 +604,7 @@ function linhasPadrao(d, pend, saldos) {
   for (const i of d.itens) {
     const temCa = i.usa_ca || i.linhas.some(l => l.ca || (l.sugestao?.opcoes || []).some(o => /CA ?\d{3,}/.test(o.descricao)));
     const base = { codigo: i.codigo_item || '', item: i.nome_item, un: i.un_med || '', sem_marca: !!i.sem_marca };
-    if (i.total_contado == null) { if (i.saldo_gca) saida.push({ ...base, nao_contado: true, quantidade: 0, obs: `Saldo no GCA: ${fmt(i.saldo_gca)}` }); continue; }
+    if (i.total_contado == null) { if (i.saldo_gca) saida.push({ ...base, nao_contado: true, quantidade: 0, obs: `Saldo no GCA: ${fmt(i.saldo_gca)} em ${c.nome_armazem}` }); continue; }
     let aj;
     if (virada && i.sem_marca) aj = { linhas: i.linhas.map((_, k) => (k ? 0 : i.saldo_agora)) };
     else if (virada) {
@@ -617,7 +617,7 @@ function linhasPadrao(d, pend, saldos) {
     if (!i.linhas.length && i.saldo_agora) saida.push({ ...base, marca: 'SEM MARCA', quantidade: 0, falta: aj.falta || 'Nada na prateleira e o GCA tem saldo: trate a divergência', obs: `Saldo no GCA: ${fmt(i.saldo_agora)}` });
     i.linhas.forEach((l, k) => {
       const cod = codDe(l), falta = aj.falta && l.quantidade > 0 ? aj.falta : '';
-      saida.push({ ...base, marca: l.marca, ca: l.ca, quantidade: aj.linhas ? aj.linhas[k] : l.quantidade, falta, precisa_ca: temCa && !l.ca, situacao: sitDe(l), codigo_novo: cod,
+      saida.push({ ...base, marca: l.marca, ca: l.ca, quantidade: aj.linhas ? aj.linhas[k] : l.quantidade, falta, precisa_ca: temCa && !l.ca, situacao: sitDe(l), conferido: !!l.situacao, sem_estoque: !!l.sem_estoque, codigo_novo: cod,
         descricao_nova: l.situacao ? l.descricao_protheus : (l.sugestao?.opcoes || []).find(o => o.codigo === cod)?.descricao,
         obs: [l.sem_estoque ? 'Marca usada, sem estoque no dia' : '', l.situacao ? '' : 'Sugestão do sistema, não conferida', falta ? `Contado ${fmt(l.quantidade)}, hoje o item tem ${fmt(i.saldo_agora)} no GCA` : l.quantidade > 0 ? aj.obs : ''].filter(Boolean).join(' / ') });
     });
@@ -627,32 +627,36 @@ function linhasPadrao(d, pend, saldos) {
 async function baixarPadrao() {
   const b = $('btnPadrao'); b.disabled = true;
   try {
-    const ultimas = new Map();   // a contagem mais recente de cada armazém (a lista vem da mais nova para a mais antiga)
-    for (const c of _painel.contagens) if (c.status !== 'CANCELADA' && !ultimas.has(c.armazem_id)) ultimas.set(c.armazem_id, c);
-    const usar = [...ultimas.values()].filter(c => c.status !== 'ABERTA');
-    const [cfg, filiais, previa, saldos, ...dets] = await Promise.all([api('/protheus/config'), api('/filiais'), api('/estoque-marca/virada/previa'), api('/estoque-marca/saldos'), ...usar.map(c => api(`/contagem-marca/${encodeURIComponent(c.id)}`))]);
+    // Só o armazém selecionado (22/12/2026, decisão do usuário: no Protheus a importação é uma planilha por armazém).
+    const { atual } = contagemAtual();
+    if (!atual || atual.status === 'ABERTA') { toast('Este armazém ainda não tem contagem para gerar a planilha.'); return; }
+    const usar = [atual];
+    const [cfg, filiais, arms, previa, saldos, ...dets] = await Promise.all([api('/protheus/config'), api('/filiais'), api('/armazens'), api('/estoque-marca/virada/previa'), api('/estoque-marca/saldos'), ...usar.map(c => api(`/contagem-marca/${encodeURIComponent(c.id)}`))]);
     const erro = dets.find(d => !d.ok); if (erro) throw new Error(erro.erro || 'Não foi possível ler a contagem.');
     if (!previa.ok || !saldos.ok) throw new Error(previa.erro || saldos.erro || 'Não foi possível ler as divergências da contagem.');
     const pend = new Set((previa.divergencias_pendentes || []).map(x => `${x.armazem_id}|${x.item_id}`));
     const linhas = dets.flatMap(d => linhasPadrao(d, pend, saldos));
     const nomes = (l) => l.map(x => x.contagem?.nome_armazem || x.nome).join(', ');
-    const abertas = dets.filter(d => d.contagem.status === 'CONTANDO'), fora = _painel.armazens.filter(a => !usar.some(c => c.armazem_id === a.id));
+    const abertas = dets.filter(d => d.contagem.status === 'CONTANDO'), arm = dets[0].contagem.nome_armazem;
+    // O código do Protheus configurado na filial é o do armazém principal; nos outros, quem baixa digita na C7.
+    const lista = arms?.data || [], variosArm = lista.length > 1, principal = !variosArm || !!lista.find(a => a.id === atual.armazem_id)?.principal;
+    const codArm = principal ? ((cfg?.ok && cfg.armazem) || '010001') : '';
     const ajustados = linhas.filter(l => /já ajustado/.test(l.obs || '')).length, incompletas = linhas.filter(l => l.falta || l.nao_contado).length;
     const naoConf = dets.flatMap(d => d.itens).flatMap(i => i.linhas).filter(l => !l.situacao).length;
     const fim = dets.map(d => d.contagem.finalizado_em).filter(Boolean).sort().pop();
     const filial = (filiais?.data || []).find(f => f.slug === dets[0]?.contagem.unidade)?.nome || '';
-    const r = PlanilhaPadrao.gerar(linhas, { filial, codigo: cfg?.ok ? cfg.filial : '', armazem: (cfg?.ok && cfg.armazem) || '010001',
+    const r = PlanilhaPadrao.gerar(linhas, { filial, codigo: cfg?.ok ? cfg.filial : '', armazem: codArm,
       responsavel: [...new Set(dets.map(d => d.contagem.finalizado_por || d.contagem.iniciado_por).filter(Boolean))].join(', '),
       data: new Date(`${new Date(fim || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}T00:00:00Z`),
-      avisos: [`Armazéns nesta planilha: ${nomes(dets)}. A quantidade é a contada, já com o que entrou ou saiu depois.`,
-        abertas.length ? `A contagem ainda não foi finalizada no GCA em: ${nomes(abertas)}.` : '',
-        fora.length ? `Armazéns sem contagem, que NÃO estão nesta planilha: ${nomes(fora)}.` : '',
+      avisos: [`Armazém desta planilha: ${arm}. Só ele: no Protheus a importação é uma planilha por armazém. A quantidade é a contada, já com o que entrou ou saiu depois.`,
+        abertas.length ? `A contagem deste armazém ainda não foi finalizada no GCA.` : '',
+        codArm ? '' : `Preencha na célula C7 o código deste armazém (${arm}) no Protheus.`,
         ajustados ? `${fmt(ajustados)} linha(s) ajustadas pelo que entrou ou saiu depois da contagem: veja a coluna OBSERVAÇÃO.` : '',
         incompletas ? `${fmt(incompletas)} linha(s) INCOMPLETAS: resolva no GCA (coluna O QUE FALTA) e baixe a planilha de novo.` : '',
         naoConf ? `${fmt(naoConf)} marca(s) com a sugestão do sistema ainda não conferida: veja a coluna OBSERVAÇÃO.` : '',
         cfg?.ok && cfg.filial ? '' : 'Código da filial no Protheus: não configurado no GCA (Integração Protheus) ou sem permissão para ver. Preencha na célula C6.'].filter(Boolean) });
     const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    const a = document.createElement('a'); a.href = url; a.download = PlanilhaPadrao.nomeArquivo(filial || 'FILIAL', new Date()); a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const a = document.createElement('a'); a.href = url; a.download = PlanilhaPadrao.nomeArquivo(filial || 'FILIAL', new Date(), variosArm ? arm : ''); a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
     toast(`Planilha gerada: ${fmt(r.linhas)} linhas, ${fmt(r.cadastro)} produtos para cadastrar.${r.pronta === 'SIM' ? '' : ' Veja na capa o que falta.'}`);
   } finally { b.disabled = false; }
 }

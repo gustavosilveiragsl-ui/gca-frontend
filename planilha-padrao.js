@@ -64,13 +64,32 @@
   //           descricao_nova, sem_marca (item que não tem marca), nao_contado, obs }
   // Devolve as linhas do INVENTARIO e do CADASTRO, já na ordem e no texto da planilha padrão.
   function montar(linhas, filial) {
-    const juntas = new Map();
-    for (const l of linhas) {   // o mesmo item e marca em dois armazéns do GCA é um saldo só no Protheus
+    // O mesmo item e marca em dois armazéns do GCA é um saldo só no Protheus, mesmo quando a marca foi decidida num
+    // armazém e ficou só com a sugestão no outro (caso Maranhão, 22/12/2026: 6 armazéns, a mesma marca saía em 2 linhas).
+    // Vale a decisão conferida; entre iguais, a mais firme (código > cadastrar > dúvida). Dois códigos diferentes = CONFIRMAR.
+    const juntas = new Map(), NAO_CONF = /^Sugestão do sistema, não conferida$/;
+    const peso = (l) => (l.conferido ? 10 : 0) + ({ TEM_CODIGO: 3, CADASTRAR: 2, DUVIDA: 1 }[l.situacao] || 0);
+    for (const l of linhas) {
       const marca = l.nao_contado ? '' : (limpo(l.marca) || SEM), ca = String(l.ca || '').replace(/\D/g, '').replace(/^0+/, '');
-      const k = [l.codigo || l.item, ca || marca, l.situacao || '', l.codigo_novo || ''].join('|');
-      const j = juntas.get(k);
-      if (j) { j.quantidade = Math.round((j.quantidade + (Number(l.quantidade) || 0)) * 1000) / 1000; if (l.obs && !j.obs.includes(l.obs)) j.obs.push(l.obs); j.falta = j.falta || l.falta; j.precisa_ca = j.precisa_ca || l.precisa_ca; }
-      else juntas.set(k, { ...l, marca, ca, quantidade: Number(l.quantidade) || 0, obs: l.obs ? [l.obs] : [] });
+      const k = [l.codigo || l.item, ca || marca, l.nao_contado ? 'NC' : l.falta ? 'F' : ''].join('|');   // incompleta de um armazém não esconde o que o outro contou
+      const obs = String(l.obs || '').split(' / ').filter(Boolean), j = juntas.get(k);
+      if (!j) { juntas.set(k, { ...l, marca, ca, quantidade: Number(l.quantidade) || 0, obs, codigos: new Set(l.situacao === 'TEM_CODIGO' && l.codigo_novo && l.conferido !== false ? [l.codigo_novo] : []) }); continue; }
+      j.quantidade = Math.round((j.quantidade + (Number(l.quantidade) || 0)) * 1000) / 1000;
+      obs.forEach(o => { if (!j.obs.includes(o)) j.obs.push(o); });
+      j.falta = j.falta || l.falta; j.precisa_ca = j.precisa_ca || l.precisa_ca; j.sem_estoque = j.sem_estoque && l.sem_estoque;
+      if (l.situacao === 'TEM_CODIGO' && l.codigo_novo && l.conferido !== false) j.codigos.add(l.codigo_novo);
+      if (peso(l) > peso(j)) Object.assign(j, { situacao: l.situacao, codigo_novo: l.codigo_novo, descricao_nova: l.descricao_nova, conferido: l.conferido });
+    }
+    for (const j of juntas.values()) {
+      if (j.conferido) j.obs = j.obs.filter(o => !NAO_CONF.test(o));
+      if (!(Number(j.quantidade) > 0)) j.obs = j.obs.filter(o => !/^Marca usada, sem estoque no dia$/.test(o) || j.sem_estoque);
+      else j.obs = j.obs.filter(o => !/^Marca usada, sem estoque no dia$/.test(o));
+      if (j.codigos.size > 1) { j.situacao = 'DUVIDA'; j.codigo_novo = null; j.obs.unshift(`Armazéns com códigos diferentes: ${[...j.codigos].join(' e ')}`); }
+    }
+    // Marca usada sem estoque e sem CA, quando a mesma marca está com CA no item: é a mesma marca, não sai linha a mais.
+    for (const [k, j] of juntas) {
+      if (j.nao_contado || j.ca || j.quantidade > 0 || !j.sem_estoque) continue;
+      if ([...juntas.values()].some(o => o !== j && (o.codigo || o.item) === (j.codigo || j.item) && o.ca && o.marca === j.marca)) juntas.delete(k);
     }
     const inv = [], cad = new Map(), tot = { VERDE: 0, AMARELO: 0, VERMELHO: 0, PENDENTE: 0, pecas: 0, semCa: 0 };
     const ordem = (x, y) => limpo(x.item).replace(/\s*\/\s*/g, '/').localeCompare(limpo(y.item).replace(/\s*\/\s*/g, '/'), 'pt-BR', { numeric: true }) || x.marca.localeCompare(y.marca, 'pt-BR');
@@ -269,7 +288,7 @@
     w2.autoFilter = `A4:${letra(CAB_CAD.length)}${4 + Math.max(1, cad.length)}`;
     return { arquivo: wb.gravar(), tot, pronta, cadastro: cad.length, linhas: inv.length };
   }
-  const nomeArquivo = (filial, d) => `INVENTARIO - ${limpo(filial).replace(/[\\/:*?"<>|]/g, ' ')} - ${d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).replace(/\//g, '-')}.xlsx`;
+  const nomeArquivo = (filial, d, armazem) => `INVENTARIO - ${[filial, armazem].filter(Boolean).map(x => limpo(x).replace(/[\\/:*?"<>|]/g, ' ')).join(' - ')} - ${d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).replace(/\//g, '-')}.xlsx`;
 
   const api = { gerar, montar, ajustar, separar, nomeArquivo };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.PlanilhaPadrao = api;
