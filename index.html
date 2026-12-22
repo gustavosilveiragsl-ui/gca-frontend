@@ -2280,6 +2280,7 @@ tr.dot2-editando td{background:color-mix(in srgb,var(--c) 10%,transparent)}
         <div class="card-actions">
           <input class="search-box" type="text" placeholder="Buscar colaborador..." oninput="filtrarConsultaAtend(this.value)">
           <button class="btn btn-ghost" onclick="carregarConsultaAtendimentos()">↻ Atualizar</button>
+          <button class="btn btn-ghost" id="btnAtdExcel" onclick="exportarConsultaAtend(this)"><svg class=ic aria-hidden=true><use href=#i-download></use></svg> Baixar Excel</button>
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding:0 20px 14px">
@@ -15167,6 +15168,7 @@ async function carregarConsultaAtendimentos() {
 
   const data = await api(`/atendimentos?de=${de}&ate=${ate}`);
   if (!data) return;
+  _atdMarcas = null;
   _consultaAtendimentos = data.atendimentos || [];
   renderConsultaAtendimentos(_consultaAtendimentos);
 }
@@ -15193,6 +15195,49 @@ function renderConsultaAtendimentos(lista) {
       <td><button class="row-action" onclick="verDetalhesAtendimento('${a.id}')">Ver</button></td>
     </tr>`;
   }).join('');
+}
+
+// Marca, CA e código novo de cada item (22/12/2026). O código vem do cadastro da marca (pode ter chegado depois
+// do atendimento); se não achar, o que ficou gravado no atendimento.
+let _atdMarcas = null;
+async function atdMarcas() {
+  if (!_atdMarcas) { const r = await api('/estoque-marca/saldos'); _atdMarcas = new Map((r?.marcas || []).map(m => [m.id, m])); }
+  return _atdMarcas;
+}
+function atdCodigoDe(i, mapa) { return (i.marcaId && mapa?.get(i.marcaId)?.codigo_protheus) || i.codigoMarca || ''; }
+function atdCodigoCelula(i, mapa) {
+  if (!i.marcaId) return '<span style="color:var(--text-3)">—</span>';
+  const c = atdCodigoDe(i, mapa);
+  return c ? escHtml(c) : '<span style="color:#a16207;font-family:inherit">sem código novo</span>';
+}
+async function atdPreencherCodigos(box) {
+  const cels = box.querySelectorAll('[data-atd-marca]');
+  if (![...cels].some(c => c.dataset.atdMarca)) return;
+  const mapa = await atdMarcas();
+  cels.forEach(c => { const id = c.dataset.atdMarca; if (id) c.innerHTML = atdCodigoCelula({ marcaId: id, codigoMarca: c.dataset.atdCod || '' }, mapa); });
+}
+async function exportarConsultaAtend(btn) {
+  const lista = _consultaAtendimentos || [];
+  if (!lista.length) { toast('Nenhum atendimento no período para baixar.', 'warn'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const mapa = await atdMarcas();
+    const linhas = [['Data', 'Hora', 'Colaborador / viatura', 'Função', 'Item', 'Código', 'Armazém', 'Quantidade', 'UN', 'Motivo', 'Marca', 'CA', 'Código novo (marca)', 'Seriais', 'Status', 'Atendido por']];
+    for (const a of lista) {
+      let itens = []; try { itens = JSON.parse(a.itens_json || '[]'); } catch {}
+      const quem = a.destinatario_tipo === 'VIATURA' ? `${a.placa || ''} (retirado por ${a.retirado_por_nome || a.nome_colaborador || ''})` : (a.nome_colaborador || '');
+      for (const i of itens) linhas.push([a.data ? formatarData(a.data) : '', a.hora_inicio ? a.hora_inicio.substring(0, 5) : '', quem, a.funcao_colaborador || '',
+        i.descricao || '', i.codigo || '', i.nomeArmazem || '', Number(i.quantidade) || 0, i.un_med || 'UN', i.motivo || '', i.marca || '', i.caMarca || i.ca || '',
+        i.marcaId ? (atdCodigoDe(i, mapa) || 'SEM CODIGO NOVO') : '', (i.seriais || []).filter(Boolean).join(', '), a.status || '', a.usuario || '']);
+    }
+    const de = document.getElementById('consultaDataDe')?.value || '', ate = document.getElementById('consultaDataAte')?.value || '';
+    gcaCarregarSheetJS(() => {
+      const ws = XLSX.utils.aoa_to_sheet(linhas);
+      ws['!cols'] = [10, 6, 34, 24, 40, 16, 26, 10, 5, 16, 22, 10, 18, 24, 12, 22].map(w => ({ wch: w }));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Atendimentos');
+      XLSX.writeFile(wb, `Atendimentos ${de.split('-').reverse().join('-')} a ${ate.split('-').reverse().join('-')}.xlsx`);
+    });
+  } finally { if (btn) btn.disabled = false; }
 }
 
 function filtrarConsultaAtend(q) {
@@ -15248,6 +15293,9 @@ function verDetalhesAtendimento(id) {
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Item</th>
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Armazém</th>
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Qtd</th>
+            <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Marca</th>
+            <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">CA</th>
+            <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Código novo</th>
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Motivo</th>
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Serial(is) Saída</th>
             <th style="padding:8px;text-align:left;font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">Serial(is) Retorno</th>
@@ -15260,6 +15308,9 @@ function verDetalhesAtendimento(id) {
               <td style="padding:8px;font-size:12px;color:var(--text-1);border-bottom:1px solid var(--border)">${escHtml(i.descricao||'—')}</td>
               <td style="padding:8px;font-size:11px;color:var(--text-2);border-bottom:1px solid var(--border);white-space:nowrap">${escHtml(i.nomeArmazem || '—')}</td>
               <td style="padding:8px;font-size:12px;color:var(--text-2);border-bottom:1px solid var(--border);white-space:nowrap">${i.quantidade} ${i.un_med||'UN'}</td>
+              <td style="padding:8px;font-size:12px;color:var(--text-1);border-bottom:1px solid var(--border)">${escHtml(i.marca || '—')}</td>
+              <td style="padding:8px;font-size:11px;color:var(--text-2);border-bottom:1px solid var(--border);white-space:nowrap">${escHtml(i.caMarca || i.ca || '—')}</td>
+              <td style="padding:8px;font-size:11px;border-bottom:1px solid var(--border);white-space:nowrap" class="td-mono" data-atd-marca="${escHtml(i.marcaId || '')}" data-atd-cod="${escHtml(i.codigoMarca || '')}">${atdCodigoCelula(i, null)}</td>
               <td style="padding:8px;font-size:12px;border-bottom:1px solid var(--border);white-space:nowrap"><span class="tag tag-gray">${escHtml(i.motivo||'—')}</span></td>
               <td style="padding:8px;font-size:11px;color:#22c55e;border-bottom:1px solid var(--border);font-family:var(--font-mono);word-break:break-word">${seriaisSaida.join(', ')||'—'}</td>
               <td style="padding:8px;font-size:11px;color:#a855f7;border-bottom:1px solid var(--border);font-family:var(--font-mono);word-break:break-word">${seriaisRetorno.join(', ')||'—'}</td>
@@ -15277,6 +15328,7 @@ function verDetalhesAtendimento(id) {
     </div>`;
   document.body.appendChild(overlay);
   atdCarregarDetalhe(atend, overlay.querySelector('.atd-det-extra'));
+  atdPreencherCodigos(overlay);
 }
 
 // Consulta de Atendimentos (22/10/2026): solicitação de origem, assinatura e logística do atendimento
