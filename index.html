@@ -950,6 +950,35 @@ body.mapa-tela-cheia-body{overflow:hidden;}
 @media(max-width:700px){.item-modal-corpo{grid-template-columns:minmax(0,1fr)}.item-modal-foto img,.item-modal-semfoto{width:100%;height:auto;aspect-ratio:1/1;max-width:320px;margin:0 auto}.item-modal-campos{grid-template-columns:1fr 1fr}}
 /* Saída do item (27/11/2026): quanto sai por mês, com todos os tamanhos juntos */
 .isd{margin-top:20px;border-top:1px solid var(--border);padding-top:16px}
+.imc{margin-top:20px;border-top:1px solid var(--border);padding-top:16px}
+.imc-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.imc-card{display:flex;gap:10px;border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;background:var(--bg-card);min-width:0}
+.imc-card.zero{opacity:.72}
+.imc-card.sem{border-style:dashed}
+.imc-foto{width:64px;height:64px;flex:0 0 64px;border-radius:var(--radius-sm);background:var(--bg-hover,rgba(127,127,127,.08));display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--text-3)}
+.imc-foto img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.imc-foto .ic{width:26px;height:26px}
+.imc-semfoto{font-size:9px;text-align:center;padding:2px}
+.imc-corpo{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.imc-nome{font-weight:700;font-size:13px;color:var(--text-1);overflow-wrap:anywhere}
+.imc-linha{font-size:11px;color:var(--text-2)}
+.imc-mudo{color:var(--text-3);font-size:11px}
+.imc-selo{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px}
+.imc-selo.amarelo{background:rgba(234,179,8,.16);color:#a16207}
+.imc-selo.cinza{background:rgba(127,127,127,.15);color:var(--text-3)}
+.imc-saldo{font-size:18px;font-weight:700;color:var(--text-1);font-variant-numeric:tabular-nums;margin-top:2px}
+.imc-saldo small{font-size:11px;font-weight:600;color:var(--text-3)}
+.imc-saida{font-size:11px;color:var(--text-3);display:flex;flex-direction:column;gap:3px}
+.imc-barra{height:4px;border-radius:2px;background:rgba(127,127,127,.15);overflow:hidden}
+.imc-barra span{display:block;height:100%;background:var(--accent)}
+.imc-acao{align-self:flex-start;margin-top:4px;background:transparent;border:0;padding:0;font:inherit;font-size:11px;font-weight:600;color:var(--accent-text);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.imc-fotoed{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.imc-fotoed .form-input{flex:1 1 100%;padding:5px 8px;font-size:12px}
+.imc-subtit{font-size:13px;font-weight:700;color:var(--text-1);margin:16px 0 8px;display:flex;align-items:center;gap:6px}
+.imc-tab{width:100%;border-collapse:collapse;font-size:12px}
+.imc-tab th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-3);padding:6px 8px;border-bottom:1px solid var(--border)}
+.imc-tab td{padding:6px 8px;border-bottom:1px solid var(--border);color:var(--text-2)}
+.imc-tab .num{text-align:right;font-variant-numeric:tabular-nums}
 .isd-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .isd-tit{font-size:15px;font-weight:700;color:var(--text-1);display:flex;align-items:center;gap:6px}
 .isd-sub{font-size:11px;color:var(--text-3);margin-top:2px}
@@ -12941,6 +12970,7 @@ function abrirModalItem(id) {
           ${item.descricao_longa ? `<div class="item-modal-campo" style="grid-column:1/-1"><div class="rot">Descrição</div><div class="val" style="font-weight:500;white-space:pre-wrap">${escHtml(item.descricao_longa)}</div></div>` : ''}
         </div>
       </div>
+      ${verSaidas ? '<div class="imc" id="imcSecao"></div>' : ''}
       ${verSaidas ? '<div class="isd" id="isdSecao"><div style="padding:18px;text-align:center"><div class="spinner"></div></div></div>' : ''}
       </div>
       <div class="modal-footer">
@@ -12952,6 +12982,88 @@ function abrirModalItem(id) {
     </div>`;
   document.body.appendChild(overlay);
   if (verSaidas) { _isd = { itemId: item.id, meses: 6, armazem: '', tam: '*', dados: null, pedido: 0 }; isdCarregar(); }
+  if (verSaidas) { _imc = null; imcCarregar(item.id); }
+}
+
+// ── Marcas do item na Consulta de Itens (22/12/2026, desenho do 2º protótipo de 14/12) ──
+// Cada marca com foto, CA, código novo, último preço pago, saldo e quanto saiu; e as compras com a marca.
+// Filial que ainda não virou (sem marcas) não mostra nada. A foto da marca é um link, como a do item.
+let _imc = null;
+const imcN = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const imcR$ = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const imcData = (d) => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+const imcPodeFoto = () => temPermissao('cadastrar_itens') || GCA?.usuario?.role === 'admin';
+
+async function imcCarregar(itemId, meses) {
+  const el = document.getElementById('imcSecao');
+  if (!el) return;
+  _imc = { itemId, meses: meses || _imc?.meses || 6, foto: null, pedido: (_imc?.pedido || 0) + 1 };
+  const pedido = _imc.pedido;
+  if (!el.innerHTML) el.innerHTML = '<div style="padding:14px;text-align:center"><div class="spinner"></div></div>';
+  else el.style.opacity = '.5';
+  const r = await api(`/estoque-marca/item/${encodeURIComponent(itemId)}?meses=${_imc.meses}`);
+  if (!_imc || pedido !== _imc.pedido || !document.getElementById('imcSecao')) return;
+  el.style.opacity = '';
+  if (!r?.ok) { el.innerHTML = `<div class="isd-vazio">${escHtml(r?.erro || 'Não foi possível carregar as marcas do item.')}</div>`; return; }
+  if (!r.por_marca || (!r.marcas.length && !r.sem_marca.saldo)) { el.innerHTML = ''; el.hidden = true; return; }
+  el.hidden = false; _imc.dados = r; imcRender();
+}
+
+function imcRender() {
+  const el = document.getElementById('imcSecao');
+  if (!el || !_imc?.dados) return;
+  const r = _imc.dados, un = r.item.un, pode = imcPodeFoto();
+  const ativas = r.marcas.filter(m => !m.excluida), saldo = r.marcas.reduce((a, m) => a + m.saldo, 0) + r.sem_marca.saldo;
+  const maxSaida = Math.max(1, ...r.marcas.map(m => m.saidas), r.sem_marca.saidas);
+  const cartao = (m) => {
+    const arm = m.armazens.map(a => `${a.nome}: ${imcN(a.saldo)}`).join('\n');
+    const editando = _imc.foto === m.id;
+    return `<div class="imc-card${m.saldo ? '' : ' zero'}">
+      <div class="imc-foto">${m.foto ? `<img src="${escHtml(m.foto)}" alt="${escHtml(m.marca)}" title="Clique para ampliar" onclick="abrirFotoItem(this.src)" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'imc-semfoto',textContent:'Foto não abriu'}))">`
+        : '<svg class=ic aria-hidden=true><use href=#i-package></use></svg>'}</div>
+      <div class="imc-corpo">
+        <div class="imc-nome">${escHtml(m.marca)}${m.excluida ? ' <span class="imc-selo cinza">excluída</span>' : ''}</div>
+        <div class="imc-linha">${m.ca ? `CA ${escHtml(m.ca)}` : 'Sem CA'}</div>
+        <div class="imc-linha">${m.codigo_protheus ? `<span class="td-mono">${escHtml(m.codigo_protheus)}</span>` : '<span class="imc-selo amarelo">sem código novo</span>'}</div>
+        <div class="imc-linha">${m.valor_un != null ? `<b>${imcR$(m.valor_un)}</b> <span class="imc-mudo">último pago${m.valor_em ? ` em ${imcData(m.valor_em)}` : ''}</span>` : '<span class="imc-mudo">sem compra com esta marca</span>'}</div>
+        <div class="imc-saldo" title="${escHtml(arm || 'Sem saldo')}">${imcN(m.saldo)} <small>${escHtml(un)} em estoque</small></div>
+        <div class="imc-saida"><div class="imc-barra"><span style="width:${Math.round(m.saidas / maxSaida * 100)}%"></span></div>
+          <span>${m.saidas ? `saiu ${imcN(m.saidas)}${m.ultima_saida ? ` · última ${imcData(m.ultima_saida)}` : ''}` : 'nenhuma saída no período'}</span></div>
+        ${pode && !m.excluida ? (editando
+          ? `<div class="imc-fotoed"><input class="form-input" id="imcFotoLink" placeholder="https://..." value="${escHtml(m.foto)}">
+              <button class="btn btn-primary btn-sm" onclick="imcSalvarFoto('${escJs(m.id)}', this)">Salvar</button>
+              ${m.foto ? `<button class="btn btn-ghost btn-sm" onclick="imcSalvarFoto('${escJs(m.id)}', this, true)">Tirar a foto</button>` : ''}
+              <button class="btn btn-ghost btn-sm" onclick="_imc.foto=null;imcRender()">Cancelar</button></div>`
+          : `<button class="imc-acao" onclick="_imc.foto='${escJs(m.id)}';imcRender();setTimeout(()=>document.getElementById('imcFotoLink')?.focus(),0)"><svg class=ic aria-hidden=true><use href=#i-camera></use></svg> ${m.foto ? 'Trocar a foto' : 'Pôr foto'}</button>`) : ''}
+      </div></div>`;
+  };
+  const semMarca = r.sem_marca.saldo || r.sem_marca.saidas ? `<div class="imc-card sem">
+      <div class="imc-foto"><svg class=ic aria-hidden=true><use href=#i-file-question-mark></use></svg></div>
+      <div class="imc-corpo"><div class="imc-nome">Sem marca definida</div>
+        <div class="imc-saldo" title="${escHtml(r.sem_marca.armazens.map(a => `${a.nome}: ${imcN(a.saldo)}`).join('\n'))}">${imcN(r.sem_marca.saldo)} <small>${escHtml(un)}</small></div>
+        <div class="imc-linha imc-mudo">${r.sem_marca.saldo ? 'Não sai no atendimento: acerte a marca na Consulta de Estoque.' : ''}${r.sem_marca.saidas ? ` Saiu ${imcN(r.sem_marca.saidas)} sem marca no período.` : ''}</div>
+      </div></div>` : '';
+  const compras = r.compras.length ? `<div class="imc-subtit"><svg class=ic aria-hidden=true><use href=#i-shopping-cart></use></svg> Compras recebidas <span class="imc-mudo">(as ${r.compras.length} mais recentes)</span></div>
+    <div style="overflow-x:auto"><table class="imc-tab"><thead><tr><th>Recebido</th><th>Marca</th><th class="num">Qtd</th><th class="num">Valor un.</th><th>Fornecedor</th><th>NF</th><th>SC</th></tr></thead><tbody>
+    ${r.compras.map(c => `<tr><td>${imcData(c.data)}</td><td>${c.marca ? escHtml(c.marca) : '<span class="imc-mudo">antes da marca</span>'}</td><td class="num">${imcN(c.quantidade)}</td>
+      <td class="num">${c.valor_unitario != null ? imcR$(c.valor_unitario) : '—'}</td><td>${escHtml(c.fornecedor || '—')}</td><td>${escHtml(c.nf || '—')}</td><td>${escHtml(c.numero_sc || '—')}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="imc-subtit imc-mudo">Nenhuma compra recebida deste item ainda.</div>';
+  el.innerHTML = `<div class="isd-cab"><div>
+      <div class="isd-tit"><svg class=ic aria-hidden=true><use href=#i-tag></use></svg> Marcas deste item</div>
+      <div class="isd-sub">${ativas.length} marca${ativas.length === 1 ? '' : 's'} · ${imcN(saldo)} ${escHtml(un)} em estoque · saíram ${imcN(r.total_saidas)} nos últimos ${r.meses} meses</div></div>
+      <div class="isd-seg">${[3, 6, 12].map(n => `<button class="${n === r.meses ? 'on' : ''}" onclick="imcCarregar('${escJs(_imc.itemId)}', ${n})">${n} meses</button>`).join('')}</div></div>
+    <div class="imc-grade">${r.marcas.map(cartao).join('')}${semMarca}</div>${compras}`;
+}
+
+async function imcSalvarFoto(marcaId, btn, tirar) {
+  const foto = tirar ? '' : (document.getElementById('imcFotoLink')?.value || '').trim();
+  if (btn) btn.disabled = true;
+  const r = await api(`/estoque-marca/marcas/${encodeURIComponent(marcaId)}/foto`, { method: 'POST', body: JSON.stringify({ foto }) });
+  if (btn) btn.disabled = false;
+  if (!r?.ok) { toast(r?.erro || 'Não foi possível gravar a foto.', 'error'); return; }
+  const m = _imc?.dados?.marcas.find(x => x.id === marcaId); if (m) m.foto = r.foto;
+  _imc.foto = null; imcRender();
+  toast(tirar ? 'Foto tirada.' : 'Foto da marca gravada.', 'success');
 }
 
 // ── Saída do item (27/11/2026): quanto sai por mês, com todos os tamanhos juntos ──
