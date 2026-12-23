@@ -84,6 +84,15 @@ tr.item-h b{font-size:13px}
 .desc-p{font-size:12px;color:var(--fg-3)}
 .nota{font-size:12px;color:var(--warn)}
 .acoes{display:flex;gap:4px;flex-wrap:wrap}
+.ajustes td{padding-top:2px!important;padding-bottom:6px!important}
+.ajuste{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg-2);padding:2px 0 2px 22px}
+.ajuste .btn.peq{height:24px;font-size:11px;padding:0 8px}
+.rc{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--line-2);border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap}
+.rc input{margin:0}
+.barra-rc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.escolha{display:flex;flex-direction:column;gap:6px}
+.escolha label{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line-2);border-radius:10px;cursor:pointer}
+textarea.txt{height:auto;min-height:70px;padding:8px 10px;font:inherit;width:100%;box-sizing:border-box}
 .fundo{position:fixed;inset:0;background:rgba(2,6,23,.5);display:flex;align-items:center;justify-content:center;z-index:20}
 .janela{background:var(--surface);border-radius:14px;width:min(680px,94vw);max-height:86vh;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
 .opcoes{display:flex;flex-direction:column;gap:6px}
@@ -169,6 +178,7 @@ tr.item-h b{font-size:13px}
       <button class="btn" id="btnExcel"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Baixar Excel</button>
       <button class="btn pri" id="btnPadrao" title="A mesma planilha das filiais sem GCA, já preenchida com a contagem do armazém selecionado (no Protheus é uma planilha por armazém): inventário e cadastro"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg> Planilha padrão do Protheus</button>
     </div>
+    <div class="barra-rc" id="barraRc" hidden></div>
     <p class="muted">Situação tracejada = sugestão do sistema (ainda não conferida). "Aceitar as sugestões certas" grava as que têm um código só ou nenhum parecido; as dúvidas ficam para você decidir. "Marca sem estoque" lança uma marca que a filial usa mas não tinha na prateleira (quem conta também pode lançar pelo celular): entra com 0, passa pela mesma conferência de código e, na virada, já fica criada para compra. "Não tem marca" é para o item que não tem marca nenhuma (ex.: boné, uniforme feito sob medida): conta só a quantidade, tem um código só e, na virada, segue sem marca. Quem conta também pode marcar pelo celular.</p>
     <div style="overflow-x:auto"><table>
       <thead><tr><th>Item / marca</th><th>CA</th><th class="num">Saldo GCA</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num" title="Entrou (+) ou saiu (−) no GCA depois que o item foi contado. Na virada, vai para a marca se o item tem uma marca só; com 2 ou mais marcas, o item é recontado.">Mexeu depois</th><th>Situação</th><th>Código novo</th><th></th></tr></thead>
@@ -335,7 +345,7 @@ function renderResultado() {
     ['Itens com diferença', fmt(comDif)], ['Mexeram depois de contados', fmt(mexeram)], ['Tem código', fmt(cont('TEM_CODIGO'))], ['Cadastrar', fmt(cont('CADASTRAR'))],
     ['Dúvida', fmt(cont('DUVIDA'))], ['Sem conferência', fmt(semConf)],
   ].map(([t, v]) => `<div class="kpi"><small>${t}</small><b>${v}</b></div>`).join('');
-  const F = [['todos', 'Todos'], ['TEM_CODIGO', 'Tem código'], ['CADASTRAR', 'Cadastrar'], ['DUVIDA', 'Dúvida'], ['semconf', 'Sem conferência'], ['semestoque', 'Marca sem estoque'], ['semmarca', 'Item sem marca'], ['dif', 'Com diferença'], ['mexeu', 'Mexeu depois'], ['naocontado', 'Não contados']];
+  const F = [['todos', 'Todos'], ['TEM_CODIGO', 'Tem código'], ['CADASTRAR', 'Cadastrar'], ['DUVIDA', 'Dúvida'], ['semconf', 'Sem conferência'], ['semestoque', 'Marca sem estoque'], ['semmarca', 'Item sem marca'], ['dif', 'Com diferença'], ['mexeu', 'Mexeu depois'], ['recontar', 'Recontagem'], ['naocontado', 'Não contados']];
   $('filtros').innerHTML = F.map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${_filtro === k}">${t}</button>`).join('');
 
   const q = $('busca').value.trim().toUpperCase();
@@ -346,6 +356,7 @@ function renderResultado() {
     if (_filtro === 'mexeu') return !!i.mexeu_depois;
     if (_filtro === 'naocontado') return i.total_contado == null;
     if (_filtro === 'semmarca') return !!i.sem_marca;
+    if (_filtro === 'recontar') return !!i.recontar;
     if (!l) return false;
     if (_filtro === 'semconf') return !l.situacao;
     if (_filtro === 'semestoque') return !!l.sem_estoque;
@@ -354,17 +365,20 @@ function renderResultado() {
   let h = '';
   const adm = _painel?.pode_administrar;
   const aberta = ['ABERTA', 'CONTANDO', 'CONTADA'].includes(_det.contagem.status);
-  const NIVEL_ITEM = ['todos', 'dif', 'mexeu', 'naocontado', 'semmarca'];   // filtros que olham o item, não a marca
+  const NIVEL_ITEM = ['todos', 'dif', 'mexeu', 'naocontado', 'semmarca', 'recontar'];   // filtros que olham o item, não a marca
+  // Recontagem pedida na conferência (22/12/2026): só com a contagem finalizada e sem recontagem aberta
+  const podeRecontar = adm && _det.contagem.status === 'CONTADA';
+  barraRecontar(podeRecontar);
   for (const i of itens) {
     const ls = i.linhas.filter(l => casaFiltro(i, l) && casaBusca(i, l));
     const itemPassa = (NIVEL_ITEM.includes(_filtro) && casaFiltro(i, null) && (casaBusca(i, null) || ls.length));
     if (!ls.length && !itemPassa) continue;
     const dif = i.diferenca;
-    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca && !i.sem_marca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}${avisoPar(i.item_id)}${i.sem_marca ? `<span class="tag-sm" title="Marcado por ${esc(i.sem_marca_por || '')}${i.sem_marca_em ? ` em ${dataHora(i.sem_marca_em)}` : ''}: conta só a quantidade e, na virada, segue sem marca">não tem marca</span>` : ''}</div></td>
+    h += `<tr class="item-h"><td colspan="2"><b>${esc(i.nome_item)}</b>${i.recontar ? `<span class="tag-se" title="${i.recontar_motivo === 'PEDIDO' ? 'Recontagem pedida na conferência' : 'Lista Recontar da virada'}">${i.recontado_em ? 'recontado' : 'na recontagem'}</span>` : ''}<div class="desc-p">${esc(i.codigo_item || '')}${i.usa_ca && !i.sem_marca ? ' · conta pelo CA' : ''}${i.nome_contador ? ` · ${esc(i.nome_contador)}` : ''}${avisoPar(i.item_id)}${i.sem_marca ? `<span class="tag-sm" title="Marcado por ${esc(i.sem_marca_por || '')}${i.sem_marca_em ? ` em ${dataHora(i.sem_marca_em)}` : ''}: conta só a quantidade e, na virada, segue sem marca">não tem marca</span>` : ''}</div></td>
       <td class="num">${fmt(i.saldo_gca)}</td><td class="num">${i.total_contado == null ? '<span class="muted">não contado</span>' : fmt(i.total_contado)}</td>
       <td class="num ${dif > 0 ? 'dif-pos' : dif < 0 ? 'dif-neg' : ''}">${dif == null ? '' : (dif > 0 ? '+' : '') + fmt(dif)}</td>
       <td class="num">${i.mexeu_depois ? (i.mexeu_depois > 0 ? '+' : '') + fmt(i.mexeu_depois) : ''}</td><td colspan="2"></td>
-      <td>${adm && aberta ? (i.sem_marca
+      <td>${podeRecontar && i.total_contado != null ? `<label class="rc" title="Escolher este item para contar de novo pelo celular"><input type="checkbox" data-rc="${esc(i.id)}"${_rc.has(String(i.id)) ? ' checked' : ''}> Recontar</label> ` : ''}${adm && aberta ? (i.sem_marca
         ? `<button class="btn peq" data-acao="temmarca" data-i="${esc(i.id)}" title="Voltar a contar este item separado por marca">Tem marca</button>`
         : `<div class="acoes"><button class="btn peq" data-acao="semestoque" data-i="${esc(i.id)}" title="Marca que usamos, sem estoque: a filial usa, mas não tinha na prateleira"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Marca sem estoque</button><button class="btn peq" data-acao="semmarca" data-i="${esc(i.id)}" title="O item não tem marca nenhuma (ex.: boné, uniforme feito sob medida)">Não tem marca</button></div>`) : ''}</td></tr>`;
     for (const l of (NIVEL_ITEM.includes(_filtro) ? i.linhas.filter(x => casaBusca(i, x) || casaBusca(i, null)) : ls)) {
@@ -376,8 +390,11 @@ function renderResultado() {
           ${l.situacao && l.conferido_por ? `<div class="desc-p">${esc(l.conferido_por)}</div>` : ''}</td>
         <td>${cod ? `<span class="cod">${esc(cod)}</span><div class="desc-p">${esc(descCod || '')}</div>` : ''}
           ${!cod && s === 'DUVIDA' && (l.sugestao?.opcoes || []).length ? `<div class="desc-p">${l.sugestao.opcoes.slice(0, 3).map(o => `${esc(o.codigo)} ${esc(o.descricao)}`).join('<br>')}</div>` : ''}</td>
-        <td>${adm && aberta ? `<div class="acoes"><button class="btn peq" data-acao="codigo" data-l="${l.id}">Tem código</button><button class="btn peq" data-acao="CADASTRAR" data-l="${l.id}">Cadastrar</button><button class="btn peq" data-acao="DUVIDA" data-l="${l.id}">Dúvida</button>${l.situacao ? `<button class="btn peq" data-acao="limpar" data-l="${l.id}" title="Volta para a sugestão">Desfazer</button>` : ''}${l.sem_estoque && aberta ? `<button class="btn peq perigo" data-acao="remover" data-l="${l.id}" title="Tirar esta marca sem estoque da lista" aria-label="Tirar a marca ${esc(l.marca)} da lista"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</div>` : ''}</td></tr>`;
+        <td>${adm && aberta ? `<div class="acoes">${!i.sem_marca && i.linhas.some(x => x.id !== l.id && x.marca !== 'SEM MARCA') ? `<button class="btn peq" data-acao="juntar" data-l="${l.id}" title="Somar esta linha numa marca já contada deste item"><svg class="ic" aria-hidden="true"><use href="#i-merge"/></svg> Juntar em…</button>` : ''}${!i.sem_marca ? `<button class="btn peq" data-acao="corrigir" data-l="${l.id}" title="Informar ou trocar o CA e o nome da marca">Corrigir</button>` : ''}<button class="btn peq" data-acao="codigo" data-l="${l.id}">Tem código</button><button class="btn peq" data-acao="CADASTRAR" data-l="${l.id}">Cadastrar</button><button class="btn peq" data-acao="DUVIDA" data-l="${l.id}">Dúvida</button>${l.situacao ? `<button class="btn peq" data-acao="limpar" data-l="${l.id}" title="Volta para a sugestão">Desfazer</button>` : ''}${l.sem_estoque && aberta ? `<button class="btn peq perigo" data-acao="remover" data-l="${l.id}" title="Tirar esta marca sem estoque da lista" aria-label="Tirar a marca ${esc(l.marca)} da lista"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</div>` : ''}</td></tr>`;
     }
+    const ajs = (i.ajustes || []).filter(a => !a.desfeito_em);
+    if (ajs.length) h += `<tr class="ajustes"><td colspan="9">${ajs.map(a => `<div class="ajuste"><svg class="ic" aria-hidden="true"><use href="#i-${a.tipo === 'RECONTAR' ? 'refresh' : a.tipo === 'JUNTAR' ? 'merge' : 'check'}"/></svg>
+      <span>${textoAjuste(a)} · ${esc(a.feito_por || '')}, ${dataHora(a.feito_em)}</span>${adm && aberta && a.tipo !== 'RECONTAR' ? `<button class="btn peq" data-acao="desfazerAjuste" data-a="${esc(a.id)}">Desfazer</button>` : ''}</div>`).join('')}</td></tr>`;
   }
   $('tabela').innerHTML = h || '<tr><td colspan="9"><div class="vazio">Nada com esse filtro.</div></td></tr>';
 }
@@ -449,6 +466,129 @@ function abrirMarcaSemEstoque(itemLinhaId) {
     await carregarDetalhe(_det.contagem.id);
   };
 }
+// ── Ajustes na conferência (22/12/2026): juntar, corrigir CA/marca, recontar itens escolhidos ──
+const _rc = new Set();   // itens escolhidos para recontar
+const rotLinha = (l) => `${l.marca}${l.ca ? ` (CA ${l.ca})` : ''}`;
+function textoAjuste(a) {
+  if (a.tipo === 'JUNTAR') return `${esc(a.depois?.origem || '')} (${fmt(a.depois?.quantidade)}) entrou em ${esc(a.depois?.destino || '')}`;
+  if (a.tipo === 'CORRIGIR') return `Corrigido: ${esc(rotLinha({ marca: a.antes?.marca, ca: a.antes?.ca }))} → ${esc(rotLinha({ marca: a.depois?.marca, ca: a.depois?.ca }))}`;
+  if (a.tipo === 'RECONTAR') return `Recontagem pedida (${esc(a.motivo || '')}). Antes: ${a.antes?.total_contado == null ? 'não contado' : fmt(a.antes.total_contado)}${(a.antes?.linhas || []).length ? ` = ${a.antes.linhas.map(l => `${esc(l.marca)} ${fmt(l.quantidade)}`).join(', ')}` : ''}`;
+  return esc(a.tipo);
+}
+function barraRecontar(pode) {
+  const b = $('barraRc');
+  if (!pode) { _rc.clear(); b.hidden = true; return; }
+  for (const id of [..._rc]) if (!_det.itens.some(i => String(i.id) === id)) _rc.delete(id);
+  b.hidden = !_rc.size;
+  b.innerHTML = `<span>${fmt(_rc.size)} item(ns) escolhido(s) para recontar</span><button class="btn pri peq" id="btnAbrirRc"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> Abrir recontagem destes itens</button><button class="btn peq" id="btnLimparRc">Limpar</button>`;
+}
+function abrirJuntar(linhaId) {
+  const x = acharLinha(linhaId); if (!x) return;
+  const { i, l } = x;
+  const destinos = i.linhas.filter(d => d.id !== l.id && d.marca !== 'SEM MARCA');
+  $('janelaConteudo').innerHTML = `<b style="font-size:15px">Juntar em outra marca</b>
+    <div><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')}</div></div>
+    <p class="muted">${esc(rotLinha(l))}: <b>${fmt(l.quantidade)}</b> entra na marca escolhida e esta linha sai. O total contado do item não muda. Dá para desfazer enquanto a contagem não virar.</p>
+    <div class="escolha">${destinos.map(d => `<label><input type="radio" name="jDest" value="${d.id}"> <span><b>${esc(rotLinha(d))}</b> · ${fmt(d.quantidade)} → ${fmt(Number(d.quantidade) + Number(l.quantidade))}</span></label>`).join('')}</div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn pri" id="jGravar"><svg class="ic" aria-hidden="true"><use href="#i-merge"/></svg> Juntar</button></div>`;
+  $('janela').hidden = false;
+  $('janelaConteudo').onclick = async (e) => {
+    if (e.target.closest('#jFechar')) { $('janela').hidden = true; return; }
+    const b = e.target.closest('#jGravar'); if (!b) return;
+    const dest = document.querySelector('input[name="jDest"]:checked')?.value;
+    if (!dest) { toast('Escolha a marca.'); return; }
+    b.disabled = true;
+    const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/linhas/${encodeURIComponent(l.id)}/juntar`, { method: 'POST', body: JSON.stringify({ destino_id: Number(dest) }) });
+    b.disabled = false;
+    if (!r.ok) { toast(r.erro || 'Não foi possível juntar.'); return; }
+    $('janela').hidden = true; toast(r.texto || 'Juntado.');
+    await carregarDetalhe(_det.contagem.id);
+  };
+}
+function abrirCorrigir(linhaId) {
+  const x = acharLinha(linhaId); if (!x) return;
+  const { i, l } = x;
+  const marcas = [...new Set(_det.itens.flatMap(y => y.linhas.map(z => z.marca)).filter(m => m && m !== 'SEM MARCA'))].sort();
+  $('janelaConteudo').innerHTML = `<b style="font-size:15px">Corrigir CA e marca</b>
+    <div><b>${esc(i.nome_item)}</b><div class="desc-p">${esc(i.codigo_item || '')} · contado: ${esc(rotLinha(l))}, ${fmt(l.quantidade)}</div></div>
+    <div class="campo"><label for="jCa">CA</label><input class="txt" id="jCa" inputmode="numeric" autocomplete="off" value="${esc(l.ca || '')}" placeholder="Número do CA (em branco = sem CA)"><span class="desc-p" id="jCaInfo"></span></div>
+    <div class="campo"><label for="jMarca">Marca</label><input class="txt" id="jMarca" list="jMarcas" autocomplete="off" value="${esc(l.marca === 'SEM MARCA' ? '' : l.marca)}" style="text-transform:uppercase">
+      <datalist id="jMarcas">${marcas.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+      <span class="desc-p">Fica em maiúsculo e sem acento.${l.situacao ? ' Como o código do Protheus é por CA, a conferência do código desta linha volta a pedir confirmação.' : ''}</span></div>
+    <div id="jJuntar"></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn pri" id="jGravar"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Gravar</button></div>`;
+  $('janela').hidden = false;
+  setTimeout(() => $('jCa').focus(), 50);
+  $('jCa').addEventListener('change', async () => {
+    const n = $('jCa').value.trim(); $('jCaInfo').textContent = '';
+    if (!n) return;
+    const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/ca/${encodeURIComponent(n)}?item=${encodeURIComponent(i.id)}`);
+    if (!r.ok) { $('jCaInfo').textContent = r.erro || 'CA inválido.'; return; }
+    if (r.marca && (!$('jMarca').value.trim() || l.marca === 'SEM MARCA')) $('jMarca').value = r.marca;
+    $('jCaInfo').textContent = r.encontrado ? `${r.equipamento || ''}${r.fabricante ? ` · ${r.fabricante}` : ''}${r.do_item ? '' : ' · este CA não está ligado a este item na Gestão de CA'}` : (r.aviso || '');
+  });
+  $('janelaConteudo').onclick = async (e) => {
+    if (e.target.closest('#jFechar')) { $('janela').hidden = true; return; }
+    const bj = e.target.closest('[data-juntar-em]');
+    if (bj) {
+      bj.disabled = true;
+      const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/linhas/${encodeURIComponent(l.id)}/juntar`, { method: 'POST', body: JSON.stringify({ destino_id: Number(bj.dataset.juntarEm) }) });
+      bj.disabled = false;
+      if (!r.ok) { toast(r.erro || 'Não foi possível juntar.'); return; }
+      $('janela').hidden = true; toast(r.texto || 'Juntado.'); await carregarDetalhe(_det.contagem.id); return;
+    }
+    const b = e.target.closest('#jGravar'); if (!b) return;
+    const marca = $('jMarca').value.trim();
+    if (!marca) { toast('Digite o nome da marca.'); $('jMarca').focus(); return; }
+    b.disabled = true;
+    const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/linhas/${encodeURIComponent(l.id)}/corrigir`, { method: 'POST', body: JSON.stringify({ marca, ca: $('jCa').value.trim() }) });
+    b.disabled = false;
+    if (r.codigo === 'MESMA_MARCA') {
+      $('jJuntar').innerHTML = `<div class="barra-rc"><span>${esc(r.erro)}</span><button class="btn pri peq" data-juntar-em="${esc(r.linha_id)}"><svg class="ic" aria-hidden="true"><use href="#i-merge"/></svg> Juntar nela</button></div>`;
+      return;
+    }
+    if (!r.ok) { toast(r.erro || 'Não foi possível corrigir.'); return; }
+    $('janela').hidden = true;
+    toast(r.sem_mudanca ? 'Nada mudou.' : r.codigo_voltou ? 'Corrigido. Confira de novo o código desta marca.' : 'Corrigido.');
+    await carregarDetalhe(_det.contagem.id);
+  };
+}
+async function desfazerAjuste(ajusteId) {
+  if (!confirm('Desfazer este ajuste?')) return;
+  const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/ajustes/${encodeURIComponent(ajusteId)}/desfazer`, { method: 'POST' });
+  if (!r.ok) { toast(r.erro || 'Não foi possível desfazer.'); return; }
+  toast('Desfeito.');
+  await carregarDetalhe(_det.contagem.id);
+}
+function abrirRecontagemEscolhidos() {
+  const itens = _det.itens.filter(i => _rc.has(String(i.id)));
+  if (!itens.length) return;
+  $('janelaConteudo').innerHTML = `<b style="font-size:15px">Recontar ${fmt(itens.length)} item(ns)</b>
+    <p class="muted">O mesmo link do celular reabre só com estes itens. O que for recontado substitui a contagem anterior do item (ela fica guardada no histórico) e a diferença com o sistema é calculada de novo. Não precisa travar o armazém.</p>
+    <div class="desc-p" style="max-height:160px;overflow:auto">${itens.map(i => `${esc(i.nome_item)} · contado ${fmt(i.total_contado)}`).join('<br>')}</div>
+    <div class="campo"><label for="jMotivo">Motivo</label><textarea class="txt" id="jMotivo" maxlength="200" placeholder="Ex.: quantidade estranha, faltou o CA, marca contada separada"></textarea></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn" id="jFechar">Cancelar</button><button class="btn pri" id="jGravar"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg> Abrir recontagem</button></div>`;
+  $('janela').hidden = false;
+  setTimeout(() => $('jMotivo').focus(), 50);
+  $('janelaConteudo').onclick = async (e) => {
+    if (e.target.closest('#jFechar')) { $('janela').hidden = true; return; }
+    if (e.target.closest('#jCopiar')) { navigator.clipboard?.writeText($('jLink').value).then(() => toast('Link copiado.'), () => { $('jLink').select(); }); return; }
+    const b = e.target.closest('#jGravar'); if (!b) return;
+    const motivo = $('jMotivo').value.trim();
+    if (motivo.length < 3) { toast('Escreva o motivo da recontagem.'); $('jMotivo').focus(); return; }
+    b.disabled = true;
+    const r = await api(`/contagem-marca/${encodeURIComponent(_det.contagem.id)}/recontar-itens`, { method: 'POST', body: JSON.stringify({ itens: itens.map(i => i.id), motivo }) });
+    b.disabled = false;
+    if (!r.ok) { toast(r.erro || 'Não foi possível abrir a recontagem.'); return; }
+    _rc.clear();
+    $('janelaConteudo').innerHTML = `<b style="font-size:15px">Recontagem aberta</b>
+      <p>${fmt(r.itens)} item(ns) para contar de novo pelo celular, no mesmo link da contagem.${r.divergencias_substituidas ? ` ${fmt(r.divergencias_substituidas)} divergência(s) antiga(s) deixaram de valer: a recontagem calcula de novo.` : ''}</p>
+      <div class="linha"><input class="txt" id="jLink" readonly value="${esc(r.link || '')}" style="flex:1"><button class="btn" id="jCopiar"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg> Copiar link</button></div>
+      <div class="linha" style="justify-content:flex-end"><button class="btn pri" id="jFechar">Fechar</button></div>`;
+    if (typeof iniciar === 'function') iniciar(); else await carregarDetalhe(_det.contagem.id);
+  };
+}
+
 // ── Item que não tem marca (boné, uniforme feito sob medida) ──
 async function mudarSemMarca(itemLinhaId, ligar) {
   const i = _det.itens.find(x => String(x.id) === String(itemLinhaId)); if (!i) return false;
@@ -1018,6 +1158,9 @@ $('tabela').addEventListener('click', async (e) => {
   if (!_det) { toast('Atualizando a lista, tente de novo em um instante.'); return; }   // clique na tabela antiga enquanto recarrega
   const id = b.dataset.l, acao = b.dataset.acao;
   if (acao === 'codigo') { abrirEscolherCodigo(id); return; }
+  if (acao === 'juntar') { abrirJuntar(id); return; }
+  if (acao === 'corrigir') { abrirCorrigir(id); return; }
+  if (acao === 'desfazerAjuste') { b.disabled = true; await desfazerAjuste(b.dataset.a); b.disabled = false; return; }
   if (acao === 'semestoque') { abrirMarcaSemEstoque(b.dataset.i); return; }
   if (acao === 'remover') { b.disabled = true; await removerSemEstoque(id); b.disabled = false; return; }
   if (acao === 'semmarca' || acao === 'temmarca') { b.disabled = true; await mudarSemMarca(b.dataset.i, acao === 'semmarca'); b.disabled = false; return; }
@@ -1025,6 +1168,15 @@ $('tabela').addEventListener('click', async (e) => {
   if (acao === 'limpar') await gravarCodigo(id, { limpar: true });
   else await gravarCodigo(id, { situacao: acao });
   b.disabled = false;
+});
+$('tabela').addEventListener('change', (e) => {
+  const c = e.target.closest('[data-rc]'); if (!c) return;
+  if (c.checked) _rc.add(String(c.dataset.rc)); else _rc.delete(String(c.dataset.rc));
+  barraRecontar(true);
+});
+$('barraRc').addEventListener('click', (e) => {
+  if (e.target.closest('#btnAbrirRc')) abrirRecontagemEscolhidos();
+  if (e.target.closest('#btnLimparRc')) { _rc.clear(); renderResultado(); }
 });
 $('janela').addEventListener('click', (e) => { if (e.target === $('janela')) $('janela').hidden = true; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('janela').hidden = true; });
